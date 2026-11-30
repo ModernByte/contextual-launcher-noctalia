@@ -13,6 +13,7 @@ local Enrich = require("./lib/enrich.luau")
 local History = require("./lib/history.luau")
 local Inbox = require("./lib/inbox.luau")
 local Workflow = require("./lib/workflow.luau")
+local Memory = require("./lib/memory.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -60,6 +61,7 @@ local workflow = nil
 local pins = Store.loadPins()
 local lockedPref = Store.loadLocked()
 local history = Store.loadHistory()
+local memory = Memory.sanitize(Store.loadMemory())
 
 local function nextSeq()
   seq = seq + 1
@@ -136,7 +138,7 @@ end
 
 -- Forward declarations: the command watcher below refers to all of these.
 local summon, dismiss, refreshSnapshot, lockSnapshot, unlockSnapshot
-local executeAction, confirmRun, cancelRun, undoRun, togglePin
+local executeAction, confirmRun, cancelRun, undoRun, togglePin, rememberRun
 local publishSession, publishActions
 
 -- A situation is recorded once per project/file/url group; re-summoning the
@@ -348,7 +350,7 @@ publishActions = function()
     return
   end
 
-  local candidates = Score.candidates(session.snapshot, pins)
+  local candidates = Score.candidates(session.snapshot, pins, memory)
 
   -- Show only the lock action that applies to the current lock state.
   local filtered = {}
@@ -519,6 +521,21 @@ local function runNow(def, snap, runId)
     publishRun({ mode = "idle" })
     return
   end
+  if def.id == "memory.reset" then
+    memory = Memory.empty()
+    Store.clearMemory()
+    publishActions()
+    publishRun({
+      mode = "result",
+      runId = runId,
+      actionId = def.id,
+      title = def.label,
+      ok = true,
+      lines = { "Action memory cleared" },
+      canUndo = false,
+    })
+    return
+  end
 
   publishRun({
     mode = "running",
@@ -530,6 +547,7 @@ local function runNow(def, snap, runId)
   Actions.execute(def.id, snap, function(result)
     if result.ok then
       lastUndo = result.undo
+      rememberRun(def.id, snap)
       publishRun({
         mode = "result",
         runId = runId,
@@ -551,6 +569,17 @@ local function runNow(def, snap, runId)
     end
     publishInbox()
   end)
+end
+
+-- Action Memory is recorded only for actions that actually ran and succeeded.
+-- It never records meta commands, and it never stores payloads.
+rememberRun = function(actionId, snap)
+  if not Memory.trackable(actionId) then return end
+  memory = Memory.record(memory, snap, actionId, noctalia.nowMs())
+  if not Store.saveMemory(memory) then
+    log("could not persist action memory")
+  end
+  publishActions()
 end
 
 executeAction = function(actionId, snapshotId, forcePreview)

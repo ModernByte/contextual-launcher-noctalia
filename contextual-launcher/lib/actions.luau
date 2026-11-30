@@ -228,6 +228,20 @@ M.defs = {
     cancellable = false,
     priority = 8,
   },
+  {
+    id = "memory.reset",
+    label = "Reset action memory",
+    description = "Forget which actions you repeat per app and project",
+    icon = "trash",
+    category = "memory",
+    aliases = { "reset memory", "action memory", "forget usage", "clear memory" },
+    riskLevel = "local",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 2,
+  },
 }
 
 M.byId = {}

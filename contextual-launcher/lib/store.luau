@@ -129,4 +129,16 @@ function M.clearInbox()
   M.remove("inbox.json")
 end
 
+function M.loadMemory()
+  return M.read("memory.json", nil)
+end
+
+function M.saveMemory(memory)
+  return M.write("memory.json", memory)
+end
+
+function M.clearMemory()
+  M.remove("memory.json")
+end
+
 return M

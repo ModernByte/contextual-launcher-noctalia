@@ -76,7 +76,10 @@ with the M4 integration API).
 
 ## M3 — memory and agents
 
-- [ ] Per-app/per-project Action Memory (local, resettable).
+- [x] Per-app/per-project Action Memory (local, resettable).
+  `lib/memory.luau` + `memory.json`: scoped bonus capped at +8, pins untouched,
+  `Reset action memory` clears it in one action; the reason line marks a
+  remembered row.
 - [ ] Intent search (weak match shows candidates; never auto-runs).
 - [ ] Task Handoff: External preview with included/excluded fields.
 - [ ] Agent rows hidden when no agent is configured.

@@ -185,6 +185,34 @@ WorkflowRun {
   sends `workflow` / `workflowConfirm` / `workflowCancel` / `workflowRetry` on
   `contextual/command`.
 
+### Action Memory (M3)
+
+`lib/memory.luau` is pure; the service records and persists it
+(`memory.json`, atomic write).
+
+```
+ActionMemory {
+  version: 1,
+  scopes: {
+    ["app:<name>"]     = { [actionId] = { n, at } },
+    ["project:<path>"] = { [actionId] = { n, at } },
+  }
+}
+```
+
+- Scope keys come from the snapshot: the focused `application` and the resolved
+  `project`. An action learned in one app/project does not leak into another.
+- A remembered action gets `min(n, 4)` per matching scope, capped at `+8` in
+  total. A pin is `+1000`, so memory can reorder the dynamic list but can never
+  move a pinned slot.
+- Bounds: 40 scopes, 12 actions per scope; the oldest entries are evicted first.
+  A corrupt or hand-edited file is sanitized on load.
+- Only ids and scope keys are stored — no payload, clipboard or selection.
+- `memory.reset` is a `local` command that clears the file, drops the in-memory
+  copy and re-ranks; it is search-only (never in Quick).
+- Recording happens in the service after a run reports success, and skips
+  `context.*` / `memory.*`.
+
 
 ## 5. Performance Budgets
 
