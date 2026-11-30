@@ -1,0 +1,60 @@
+id           = "ModernByte/contextual-launcher"
+name         = "Contextual Launcher"
+version      = "0.1.0"
+plugin_api   = 54
+author       = "Modern Byte"
+license      = "MIT"
+icon         = "command"
+description  = "Context-aware command center: one palette, a frozen context snapshot, ranked actions."
+tags         = ["launcher", "productivity", "context", "developer", "workflow"]
+dependencies = ["git"]
+
+[[setting]]
+key             = "quick_limit"
+type            = "int"
+label_key       = "settings.quick_limit.label"
+description_key = "settings.quick_limit.description"
+default         = 5
+min             = 1
+max             = 5
+
+[[setting]]
+key             = "enable_clipboard"
+type            = "bool"
+label_key       = "settings.enable_clipboard.label"
+description_key = "settings.enable_clipboard.description"
+default         = true
+
+[[setting]]
+key             = "debug"
+type            = "bool"
+label_key       = "settings.debug.label"
+description_key = "settings.debug.description"
+default         = false
+
+[[service]]
+id    = "service"
+entry = "service.luau"
+
+[[panel]]
+id                      = "palette"
+entry                   = "panel.luau"
+width                   = 660
+height                  = 460
+placement               = "floating"
+position                = "center"
+layer                   = "overlay"
+keyboard_focus          = "exclusive"
+dismiss_on_outside_click = true
+capture_keys            = [
+  "Up", "Down", "Return", "Tab",
+  "ctrl+k", "ctrl+r", "ctrl+l", "ctrl+p",
+  "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5",
+]
+
+[[widget]]
+id    = "indicator"
+entry = "widget.luau"
+
+[widget.actions]
+right = "none"

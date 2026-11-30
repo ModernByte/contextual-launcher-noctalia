@@ -13,11 +13,14 @@ The product is defined in [PRODUCT.md](PRODUCT.md) and [UX-SPEC.md](UX-SPEC.md).
 
 The service publishes:
 
-- `contextual/snapshot` — frozen session snapshot (null when overlay closed)
-- `contextual/live` — latest focus, never used by an open session
+- `contextual/session` — frozen session snapshot + lock state (null when overlay closed)
+- `contextual/live` — latest focus; never used by an open session
 - `contextual/actions` — ranked, already capped for Quick; full set available for Command
-- `contextual/run` — preview / workflow progress
+- `contextual/run` — preview / run progress / error
 - `contextual/status` — healthy, degraded, error
+
+The UI publishes one channel, `contextual/command`, with the intents below. The
+service is the only writer of the `contextual/*` channels above.
 
 UI entries do not subscribe to the compositor and do not spawn git or HTTP.
 

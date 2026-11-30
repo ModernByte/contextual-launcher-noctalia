@@ -1,0 +1,137 @@
+# API-NOTES — verified against Noctalia 5.6.0 and niri 26.04
+
+This file records the host facts the MVP relies on. Anything not verified here
+must not be invented in code; check the source/docs first.
+
+## Environment used for verification
+
+| Component | Value |
+|---|---|
+| Noctalia | `5.6.0-1` (`noctalia v5.6.0`) |
+| Plugin API range | `3 ... 56` |
+| Compositor | niri `26.04 (8ed0da4)` |
+| `NIRI_SOCKET` | `/run/user/1000/niri.wayland-1.1208.sock` |
+| Lint | `noctalia plugins lint contextual-launcher` |
+| There is no | `noctalia validate-plugin` (command does not exist) |
+
+## Why `plugin_api = 54`
+
+Levels are cumulative; the manifest declares the oldest level covering every
+capability used.
+
+| Capability | Min level |
+|---|---|
+| `require("./lib/x.luau")` | 22 |
+| argv form of `noctalia.runAsync` | 24 |
+| panel `layer = "overlay"` | 30 |
+| `scroll-reveal-key` | 33 |
+| `container-color-roles` (`surface_container`) | 43 |
+| `noctalia.compositor.subscribe` | **54** |
+
+`[[layer]]` is **not** used. A layer has no `onKey` callback and cannot use a
+panel's `capture_keys`, so a keyboard-first palette is a `[[panel]]` with
+`keyboard_focus = "exclusive"` and `capture_keys`.
+
+## Repository / plugin layout
+
+The source-repo scanner expects the plugin directory name to equal the id
+suffix. The repo root is not the plugin directory:
+
+```
+contextual-launcher-noctalia/          # repo root
+├── contextual-launcher/               # plugin id suffix
+│   ├── plugin.toml
+│   ├── service.luau
+│   ├── panel.luau
+│   ├── widget.luau
+│   ├── lib/
+│   └── translations/
+├── docs/
+├── .agents/skills/
+└── AGENTS.md
+```
+
+Adding a path source whose root has no matching directory yields no plugin in
+`noctalia msg plugins list`.
+
+## Compositor stream
+
+`noctalia.compositor.name()` → `"niri"` on this host.
+`noctalia.compositor.subscribe(options, callback)` returns a subscription id.
+
+For niri, `options` is ignored and the callback receives niri's own JSON event
+stream. Payloads observed live (2026-11-30):
+
+| Event | `data` |
+|---|---|
+| `WorkspacesChanged` | `{ workspaces = { { id, idx, name, output, is_active, is_focused, active_window_id } } }` |
+| `WindowsChanged` | `{ windows = { { id, title, app_id, pid, workspace_id, is_focused, is_floating, is_urgent, layout, focus_timestamp } } }` |
+| `WindowFocusChanged` | `{ id }` (nullable) |
+| `WindowOpenedOrChanged` | `{ window }` |
+| `WindowClosed` | `{ id }` |
+| `WorkspaceActivated` | `{ id, focused }` |
+| `WorkspaceActiveWindowChanged` | `{ workspace_id, active_window_id }` |
+| `OutputsChanged` | output map |
+| `reset` | `nil` — drop cached state; niri sends a fresh snapshot after re-handshake |
+
+`noctalia.compositor.subscribe` supports niri, Hyprland and Umbriel. Hyprland
+delivers `name>>data` strings (`activewindow`, `openwindow`, `workspace`,
+`focusedmon`, ...). Other compositors return `nil`; the service publishes
+`status = degraded` and keeps Universal Commands.
+
+## Context fields — what is actually available
+
+| Field | Source | Confidence | Notes |
+|---|---|---|---|
+| application / class / title / pid | compositor | verified | niri window object |
+| workspace | compositor | verified | focused workspace `name` or `idx` |
+| output | `noctalia.focusedOutputName()` / workspace | verified | |
+| project | `git -C <dir> rev-parse --show-toplevel` | verified | terminal cwd via `readlink /proc/<pid>/cwd`; editor project name resolved under `~/DEV`, `~/Projects`, `~/src`, ... |
+| file | window title + `git ls-files` | inferred | only when the title or an absolute path provides a filename |
+| url | `noctalia.clipboardText()` | inferred | no browser URL API in MVP |
+| selection | — | unavailable | Noctalia exposes no selection getter |
+| clipboardText | `noctalia.clipboardText()` | verified | empty/disabled → unavailable |
+
+`git.push` is the only `external` action in the MVP; it previews the project,
+command, branch and remote and lists included/excluded data before running.
+
+## Panel behaviour that differs from the product copy
+
+- `Escape` is host-owned: it always dismisses a panel and **cannot** be captured
+  by `capture_keys`. The product's "Esc steps back, then closes" is therefore
+  implemented as `Tab` (cycle Quick/Context) and `Ctrl+K` (Command); `Escape`
+  closes. This is a host constraint, not a product change.
+- `ui.input` is uncontrolled: `value` seeds the field once. The panel keeps a
+  stable `key` so typing survives re-renders, and bumps the key only when it
+  wants to clear the field (`onOpen`, `Ctrl+K`).
+- A focused `ui.input` owns Enter: while the search field has focus, the rows
+  are activated through the input's `onSubmit` handler, not through
+  `onKey("Return")`. `panel.luau` handles both paths so Enter works whether or
+  not the input has focus.
+- `panel.render` must be called from `onOpen` or a callback; it is never called
+  while the panel is closed (the panel entry guards on `open`).
+- Panel size is host-owned and fixed in the manifest (`660x460`). `height =
+  "content"` reserves `max_height` while open, so it does not make Quick
+  smaller; fixed height is used for the MVP.
+
+## Verified runtime behaviour
+
+- `noctalia plugins lint contextual-launcher` → `0 errors, 0 warnings`.
+- Enabling the plugin loads 3 entries and starts the service:
+  `[plugin-service] started service 'ModernByte/contextual-launcher:service'`.
+- `[compositor_subscriptions] event stream subscription connected to
+  /run/user/1000/niri.wayland-1.1208.sock`.
+- The palette panel opens and renders (Quick + universal commands) without
+  unknown-prop warnings.
+- `Lock context` writes `locked.json` under
+  `~/.local/state/noctalia/plugins/data/ModernByte/contextual-launcher/`;
+  `Unlock context` removes it.
+- Hot reload of `service.luau` and `lib/*.luau` works.
+
+## Known limitations (MVP)
+
+- No browser URL integration: a browser with no URL on the clipboard gets
+  `No project context` and Universal Commands only.
+- No selection API: `selection` is always `unavailable`.
+- Workflows, Inbox, Context Diff, Action Memory and AI handoff are later
+  milestones (see `docs/PRODUCT.md` §13); the MVP does not fake them.

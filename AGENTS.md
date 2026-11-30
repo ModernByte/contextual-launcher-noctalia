@@ -8,6 +8,20 @@
 **Репозиторий**: `ModernByte/contextual-launcher-noctalia`.
 **Общение с CEO — на русском.**
 
+## 0.1. Факты проекта
+
+| Поле | Значение |
+|---|---|
+| id / каталог | `ModernByte/contextual-launcher` / `contextual-launcher/` |
+| `plugin_api` | `54` (`noctalia.compositor.subscribe`) |
+| entries | `service`, `panel` (palette), `widget` (indicator) |
+| state | `contextual/session`, `contextual/actions`, `contextual/run`, `contextual/status`, `contextual/live` (service) / `contextual/command` (UI) |
+| проверенные host-факты | [docs/API-NOTES.md](docs/API-NOTES.md) |
+
+Плагин лежит в `contextual-launcher/`, а не в корне репозитория: source-repo
+ожидает, что имя каталога совпадает с суффиксом id. Документы, скиллы и
+AGENTS остаются в корне репозитория.
+
 ---
 
 ## 0. Нормативные документы (читать в начале каждой сессии)
@@ -20,6 +34,8 @@
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Изоляция VM, пайплайн, персистентность, бюджеты |
 | [docs/PRODUCT-MAPPING.md](docs/PRODUCT-MAPPING.md) | Как Noctalia хостит продукт (entries, state-каналы) |
 | [docs/SCENARIOS.md](docs/SCENARIOS.md) | Пользовательские сценарии |
+| [docs/API-NOTES.md](docs/API-NOTES.md) | Проверенные host-факты Noctalia/niri, ограничения |
+| [ROADMAP.md](ROADMAP.md) | MVP → M4 в терминах Noctalia |
 | [CHANGELOG.md](CHANGELOG.md) / [VERSIONING.md](VERSIONING.md) | Версии |
 | [STATE.md](STATE.md) | Текущее состояние (создаётся оркестратором) |
 

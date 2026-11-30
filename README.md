@@ -2,11 +2,42 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design  
-Target: Noctalia 5.x (Plugin API ≥ 54 recommended)  
-License: MIT (recommended)
+Version: 1.1.1-design (shared spec) · Plugin: 0.1.0 (MVP)  
+Target: Noctalia 5.x (Plugin API 54)  
+License: MIT
 
 Product behaviour (snapshot, modes, risk, workflows) is normative in [docs/PRODUCT.md](docs/PRODUCT.md) and [docs/UX-SPEC.md](docs/UX-SPEC.md). Noctalia hosting is in [PRODUCT-MAPPING.md](docs/PRODUCT-MAPPING.md). This file is the platform architecture.
+
+## Repository layout
+
+```
+contextual-launcher-noctalia/      # this repository
+├── contextual-launcher/           # the plugin (id suffix = directory)
+│   ├── plugin.toml
+│   ├── service.luau               # compositor, context, registry, execution
+│   ├── panel.luau                 # the one palette
+│   ├── widget.luau                # ambient indicator (summons only)
+│   ├── lib/                       # context, compositor, actions, score, view, store
+│   └── translations/
+├── docs/                          # normative spec + platform docs + API notes
+├── .agents/skills/                # agent skills
+├── AGENTS.md · STATE.md · ROADMAP.md
+└── CHANGELOG.md · VERSIONING.md
+```
+
+## MVP status
+
+The `0.1.0` plugin implements the MVP from [docs/PRODUCT.md](docs/PRODUCT.md) §13 on
+Noctalia: one panel with Quick / Command / Context, a frozen snapshot, ranked
+actions, alias + fuzzy search, pinned shortcuts, preview + risk for `git.push`,
+lock/unlock, and unavailable/degraded fallback. Verified host facts and known
+limitations are in [docs/API-NOTES.md](docs/API-NOTES.md).
+
+> Sections 4–10 below describe the platform design intent. Where they name
+> features that are not in the MVP (AI handoff, history, watchdog, allow/deny
+> lists, packs), that scope lives in the later milestones of
+> [ROADMAP.md](ROADMAP.md); `docs/API-NOTES.md` records what is actually
+> implemented and verified today.
 
 ---
 
@@ -33,96 +64,88 @@ It is designed as a first-class Noctalia citizen: isolated Luau VMs, proper use 
 ```
 contextual-launcher/
 ├── plugin.toml                 # Manifest + settings schema
-├── service.luau                # Headless brain (singleton)
-├── launcher.luau               # Launcher provider
-├── panel.luau                  # Full settings + rules editor + analytics
-├── widget.luau                 # Optional bar indicator
-├── shortcut.luau               # Control Center tile
-├── actions/                    # Action modules
-│   ├── core.luau
-│   ├── browser.luau
-│   ├── ide.luau
-│   ├── terminal.luau
-│   ├── clipboard.luau
-│   ├── ai.luau
-│   ├── window.luau
-│   └── custom.luau
-├── extractors/                 # Context extractors
-│   ├── url.luau
-│   ├── path.luau
-│   ├── git.luau
-│   └── selection.luau
-├── rules/
-│   ├── matcher.luau
-│   └── scorer.luau
-├── storage.luau                # Persistent storage helpers
-├── translations/
-└── README.md
+├── service.luau                # Headless brain: compositor, context, registry, execution
+├── panel.luau                  # The one overlay (Quick / Command / Context)
+├── widget.luau                 # Ambient bar indicator (summons only)
+├── lib/
+│   ├── context.luau            # ContextField / Snapshot helpers (pure)
+│   ├── compositor.luau         # niri + Hyprland event reducer (pure)
+│   ├── enrich.luau             # cwd, git root, project/file extractors
+│   ├── actions.luau            # Action Registry, risk, preview, execution
+│   ├── score.luau              # Ranking + Quick cap (pure)
+│   ├── search.luau             # alias + fuzzy filtering (pure)
+│   ├── view.luau               # Declarative UI tree for the panel
+│   └── store.luau              # Atomic JSON persistence
+└── translations/
 ```
 
 ### 2.2 Entry Points
 
-| Entry              | Kind                 | Responsibility                                      |
-|--------------------|----------------------|-----------------------------------------------------|
-| `service`          | `[[service]]`        | Context collection, rules, scoring, state publisher |
-| `launcher`         | `[[launcher_provider]]` | Renders results, handles activation               |
-| `panel`            | `[[panel]]`          | Settings, rule editor, history, analytics           |
-| `widget`           | `[[widget]]`         | Compact bar indicator + quick actions               |
-| `shortcut`         | `[[shortcut]]`       | Control Center quick toggle                         |
+| Entry              | Kind          | Responsibility                                      |
+|--------------------|---------------|-----------------------------------------------------|
+| `service`          | `[[service]]` | Context pipeline, ranking, execution, state publisher |
+| `panel` (palette)  | `[[panel]]`   | The one keyboard-first overlay                       |
+| `widget` (indicator) | `[[widget]]` | Ambient project + confidence glyph; summons only     |
+
+There is no `launcher_provider` and no separate settings panel in the MVP. The
+panel is a `[[panel]]`, not a `[[layer]]`: a layer has no `onKey`, so a panel
+with `capture_keys` is the only keyboard-first surface on Noctalia.
 
 ### 2.3 Data Flow
 
-1. Compositor events (`noctalia.compositor.subscribe`) + lightweight clipboard/selection watchers update the internal Context object inside the service.
-2. Extractors enrich the context (URL, git root, cwd, etc.) with debouncing and caching.
-3. Rule engine matches and scores actions.
-4. Service publishes a clean, ranked list of actions + current context via `noctalia.state`.
-5. Launcher provider, widget and panel only read from state. They never talk to the compositor or do heavy work themselves.
+1. Compositor events (`noctalia.compositor.subscribe`) refresh the *live* context inside the service; clipboard text is read there when URL context is wanted (no polling watcher).
+2. Extractors enrich a fresh snapshot (git root, project, file) asynchronously with caching; a failed extractor leaves its field `unavailable`.
+3. The registry is scored against the frozen snapshot; risk level decides whether an action runs immediately or previews first.
+4. The service publishes the ranked candidates and run state through `noctalia.state`.
+5. The panel and widget only read state and send intents on `contextual/command`. They never talk to the compositor, spawn processes, or do heavy work themselves.
 
 This strict separation guarantees that a slow or crashing UI entry cannot affect context collection.
 
-### 2.4 State Channels (examples)
+### 2.4 State Channels
 
-- `contextual/current` — full current Context
-- `contextual/actions` — ranked list of Action objects
-- `contextual/history` — recent contexts
-- `contextual/stats` — usage statistics
-- `contextual/status` — health / last error
+- `contextual/live` — latest focus (never used by an open session)
+- `contextual/session` — frozen session snapshot + lock state (null when closed)
+- `contextual/actions` — ranked candidates; `quick` capped, `all` for Command
+- `contextual/run` — preview / run progress / error
+- `contextual/status` — `healthy` / `degraded` / `error`
+- `contextual/command` — UI → service intents (summon, refresh, lock, execute, ...)
 
 ---
 
 ## 3. Context Model
 
+The snapshot shape is normative in [docs/DATA-CONTRACTS.md](docs/DATA-CONTRACTS.md).
+The service builds it from the compositor stream plus extractors:
+
 ```luau
-type Context = {
-    appId: string?,
-    title: string?,
-    class: string?,
-    instance: string?,
-    pid: number?,
-    workspace: number?,
-    output: string?,
-    focusedAt: number,
+type ContextField = {
+    value: any?,
+    source: "compositor" | "extractor" | "clipboard" | "selection" | "integration" | "user",
+    confidenceState: "verified" | "inferred" | "unavailable",
+    reason: string?,
+}
 
-    -- Extracted
-    url: string?,
-    domain: string?,
-    path: string?,          -- cwd or file path
-    gitRoot: string?,
-    gitBranch: string?,
-    selection: string?,
-    clipboardText: string?,
-    clipboardImage: boolean?,
-
-    -- Derived flags
-    isBrowser: boolean,
-    isTerminal: boolean,
-    isEditor: boolean,
-    isMedia: boolean,
-    isPrivate: boolean,
-
-    previous: Context[],    -- short history
+type Snapshot = {
+    id: string,
+    takenAt: number,
+    locked: boolean,
+    fields: {
+        application: ContextField, title: ContextField, class: ContextField,
+        pid: ContextField, workspace: ContextField, output: ContextField,
+        project: ContextField, file: ContextField, url: ContextField,
+        selection: ContextField, clipboardText: ContextField,
+    },
+    derived: {
+        isBrowser: boolean, isTerminal: boolean, isEditor: boolean,
+        isMedia: boolean, isPrivate: boolean,
+    },
 }
 ```
+
+`lib/context.luau` owns the pure helpers (`available`, `header`, `weakest`,
+`parseTitle`, `normalizeRemote`, deep copies). `lib/enrich.luau` fills `project`
+and `file` asynchronously; a failed extractor leaves the field `unavailable`
+rather than inventing a value.
 
 ---
 
