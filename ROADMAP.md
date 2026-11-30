@@ -58,8 +58,9 @@ with the M4 integration API).
       default 20), re-summoning the same situation refreshes the head instead
       of duplicating it, and Context Mode lists it with an obvious
       `Clear history` action.
-- [ ] Context Timeline jump-back: selecting a past situation and restoring it
-      as the frozen session snapshot (needs full snapshots in history).
+- [x] Context Timeline jump-back: history rows in Context Mode restore a past
+      situation as the frozen session snapshot (locked, `restored from history`
+      badge, project/file validated). Stored snapshots erase clipboard/selection.
 - [x] Inbox capture: `Capture to Inbox` is a Modify action with a preview
       listing included/excluded fields; Context Mode exposes it for the current
       snapshot. Items live in `inbox.json` (atomic, `inbox_limit`), and Undo

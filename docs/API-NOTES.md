@@ -161,6 +161,10 @@ command, branch and remote and lists included/excluded data before running.
   `noctalia msg plugin ModernByte/contextual-launcher:service all clearHistory`
   removes it. `noctalia.formatTime("%H:%M", unixSeconds)` is used service-side to
   label history rows; the view stays a pure reader.
+- Each history record carries a sanitized full snapshot for Timeline jump-back;
+  `clipboardText` and `selection` are erased before writing. Restore with
+  `noctalia msg plugin ModernByte/contextual-launcher:service all restoreSituation <id>`
+  (the panel does this by clicking a history row).
 - `history_limit` is a declared int setting (1–50, default 20) and limits the
   persisted ring buffer.
 - Inbox capture writes `inbox.json` (atomic) under the plugin data dir;

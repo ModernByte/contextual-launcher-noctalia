@@ -250,6 +250,23 @@ end
 eq("history: ring limit", #capped, 3)
 eq("history: newest first", capped[1].id, "r5")
 
+-- Timeline jump-back: full snapshots are stored, but never clipboard/selection.
+local snapWithSecrets = Context.deepCopySnapshot(snapshot)
+snapWithSecrets.fields.clipboardText =
+  Context.field("secret-token", "clipboard", "verified", "clipboard")
+snapWithSecrets.fields.selection =
+  Context.field("secret-selection", "selection", "verified", "selection")
+local stored = History.snapshotForRestore(snapWithSecrets)
+eq("timeline: stored is locked", stored.locked, true)
+eq("timeline: project kept", stored.fields.project.value, "/home/me/src/ModernByte")
+eq("timeline: clipboard stripped", stored.fields.clipboardText.confidenceState, "unavailable")
+eq("timeline: clipboard value nil", stored.fields.clipboardText.value, nil)
+eq("timeline: selection stripped", stored.fields.selection.confidenceState, "unavailable")
+eq("history: record carries a snapshot", type(History.record(snapshot).snapshot), "table")
+eq("history: keyForSnapshot", History.keyForSnapshot(snapshot), "/home/me/src/ModernByte")
+eq("history: find", History.find({ duplicate, changed }, "snap-c").id, "snap-c")
+eq("history: find missing", History.find({ duplicate }, "nope"), nil)
+
 -- inbox capture
 local inboxItem = Inbox.item(snapshot)
 eq("inbox: kind", inboxItem.kind, "capture")

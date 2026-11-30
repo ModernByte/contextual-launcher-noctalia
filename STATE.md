@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.5.0` |
-| Фаза | M1 leftover |
-| Ветка | `feat/m1-editor-cwd` |
+| Плагин | `0.6.0` |
+| Фаза | M2 |
+| Ветка | `feat/m2c-timeline` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M1 leftover: editor cwd fallback + title/app-id parsing | done | `feat/m1-editor-cwd` |
-| reviewer | extraction / Wayland app-id / parseTitle review | done | `feat/m1-editor-cwd` |
-| qa | lint + harness + live VS Code capture | done | `feat/m1-editor-cwd` |
+| implementer | M2c: Timeline jump-back (sanitized snapshots, restore, history click) | done | `feat/m2c-timeline` |
+| reviewer | privacy (no clipboard/selection in history), lock/stale review | done | `feat/m2c-timeline` |
+| qa | lint + harness + live restore via IPC | done | `feat/m2c-timeline` |
 
 ## Implemented
 
@@ -43,11 +43,12 @@
 - `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
   situation history (`history.json`).
 - `lib/history.luau` — compact situation records, identity key, dedupe, ring
-  buffer, previous lookup and Context Diff (pure).
+  buffer, previous lookup, Context Diff, `snapshotForRestore`, `find`.
 - `lib/inbox.luau` — capture items, label, ring buffer and removal (pure);
   `inbox.capture` is a `modify` action with preview and undo.
-- Context Mode: diff block (Previous / Current / changed fields), recent
-  situation list with `Clear history`, and `Capture to Inbox` (UX-SPEC §6).
+- Context Mode: diff block, recent situation list with click-to-restore and
+  `Clear history`, `Capture to Inbox`; restored sessions show a badge and are
+  validated like a lock.
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
 - `tests/logic_test.lua` — 35 pure-logic checks.
@@ -67,6 +68,8 @@
   never persisted, so capture cannot leak a clipboard secret.
 - Editor context falls back to the process cwd when the title has no path; a
   version token is never treated as a file name.
+- A stored history snapshot never contains `clipboardText` or `selection`; they
+  are erased before `history.json` is written.
 - `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
@@ -96,8 +99,11 @@
   normalization, niri reducer, candidates, Quick cap, pin stability, header
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
   fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
-  previous lookup and diff, inbox shape/ring/remove, inbox execute + undo,
-  editor cwd fallback (titled and untitled), Wayland VS Code id — **78/78 pass**.
+  previous lookup and diff, restore snapshot (secrets stripped), find, inbox
+  shape/ring/remove, inbox execute + undo, editor cwd fallback, Wayland VS Code
+  id — **87/87 pass**.
+- Live Timeline: recorded A then B, restored A over service IPC, then
+  `Capture to Inbox` wrote `url = timeline-A`; **0 ui-tree warnings**.
 - Live editor: VS Code (`com.microsoft.VSCode`, folder window, title without a
   path) → `Capture to Inbox` wrote `application = "VS Code"` and
   `project = /home/.../contextual-launcher/noctalia` via the cwd fallback, with
@@ -142,8 +148,8 @@ declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
 
 ## Next
 
-1. Merge this PR, tag `v0.5.0`, sync `STATE.md`.
-2. M2 remains: Inbox triage UI, Timeline jump-back, built-in workflow runs
+1. Merge this PR, tag `v0.6.0`, sync `STATE.md`.
+2. M2 remains: Inbox triage UI, built-in workflow runs
    (per-step status / cancel / retry-step).
 3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
