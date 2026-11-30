@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "quick_limit": {
+      "label": "Quick actions",
+      "description": "Maximum number of actions shown in Quick Mode (1-5)."
+    },
+    "enable_clipboard": {
+      "label": "Read clipboard",
+      "description": "Use clipboard text for URL context and actions."
+    },
+    "debug": {
+      "label": "Debug logging",
+      "description": "Write extractor and execution details to the Noctalia log."
+    }
+  },
+  "widget": {
+    "tooltip": {
+      "open": "Open the contextual palette",
+      "empty": "No project context. Open the palette to search commands."
+    }
+  }
+}

@@ -1,0 +1,396 @@
+--!nonstrict
+-- Contextual Launcher - action registry and execution.
+--
+-- Definitions are data. Execution happens only here, called by the service.
+-- Risk levels and preview rules follow docs/PRODUCT.md and docs/DATA-CONTRACTS.md.
+
+local Context = require("./context.luau")
+
+local M = {}
+
+M.defs = {
+  {
+    id = "file.copy-path",
+    label = "Copy file path",
+    description = "Copy the current file's path",
+    icon = "copy",
+    category = "file",
+    aliases = { "copy path", "path", "copy file path" },
+    riskLevel = "safe",
+    requiredContext = { "file" },
+    supportsPreview = false,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 95,
+    app = "editor",
+  },
+  {
+    id = "file.open",
+    label = "Open file",
+    description = "Open the current file with its default application",
+    icon = "file",
+    category = "file",
+    aliases = { "open", "open file" },
+    riskLevel = "local",
+    requiredContext = { "file" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 80,
+    app = "editor",
+  },
+  {
+    id = "file.reveal",
+    label = "Show in folder",
+    description = "Open the file's folder",
+    icon = "folder",
+    category = "file",
+    aliases = { "reveal", "folder", "show in folder" },
+    riskLevel = "local",
+    requiredContext = { "file" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 70,
+    app = "editor",
+  },
+  {
+    id = "project.copy-path",
+    label = "Copy project path",
+    description = "Copy the detected project root",
+    icon = "copy",
+    category = "project",
+    aliases = { "copy project", "project path" },
+    riskLevel = "safe",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 60,
+  },
+  {
+    id = "git.status",
+    label = "Git status",
+    description = "Show the working tree status",
+    icon = "git-branch",
+    category = "git",
+    aliases = { "status", "git status", "changes" },
+    riskLevel = "local",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 88,
+    app = "editor",
+  },
+  {
+    id = "git.open-remote",
+    label = "Open on GitHub",
+    description = "Open the project's origin remote in the browser",
+    icon = "brand-github",
+    category = "git",
+    aliases = { "github", "open on github", "remote", "repo" },
+    riskLevel = "safe",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 84,
+  },
+  {
+    id = "git.push",
+    label = "Push",
+    description = "Push the current branch to its remote",
+    icon = "git-push",
+    category = "git",
+    aliases = { "push", "git push", "publish" },
+    riskLevel = "external",
+    requiredContext = { "project" },
+    supportsPreview = true,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 48,
+  },
+  {
+    id = "url.open",
+    label = "Open URL",
+    description = "Open the detected URL in the browser",
+    icon = "external-link",
+    category = "url",
+    aliases = { "open url", "browser", "link" },
+    riskLevel = "safe",
+    requiredContext = { "url" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 92,
+    app = "browser",
+  },
+  {
+    id = "url.copy",
+    label = "Copy URL",
+    description = "Copy the detected URL",
+    icon = "copy",
+    category = "url",
+    aliases = { "copy url", "copy link" },
+    riskLevel = "safe",
+    requiredContext = { "url" },
+    supportsPreview = false,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 82,
+    app = "browser",
+  },
+  {
+    id = "terminal.open-project",
+    label = "Open terminal here",
+    description = "Open a terminal at the project root",
+    icon = "terminal-2",
+    category = "terminal",
+    aliases = { "terminal here", "open terminal here", "cwd" },
+    riskLevel = "safe",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 78,
+    app = "terminal",
+  },
+  {
+    id = "terminal.open",
+    label = "Open terminal",
+    description = "Open a terminal",
+    icon = "terminal-2",
+    category = "terminal",
+    aliases = { "terminal", "term", "shell", "open terminal" },
+    riskLevel = "safe",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 20,
+  },
+  {
+    id = "context.refresh",
+    label = "Refresh context",
+    description = "Take a new snapshot of the current situation",
+    icon = "refresh",
+    category = "context",
+    aliases = { "refresh", "reload context", "rescan" },
+    riskLevel = "safe",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 10,
+  },
+  {
+    id = "context.lock",
+    label = "Lock context",
+    description = "Keep this snapshot for the next summon",
+    icon = "lock",
+    category = "context",
+    aliases = { "lock", "pin context" },
+    riskLevel = "safe",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 8,
+  },
+  {
+    id = "context.unlock",
+    label = "Unlock context",
+    description = "Return to the live situation",
+    icon = "lock-open",
+    category = "context",
+    aliases = { "unlock", "unpin context" },
+    riskLevel = "safe",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 8,
+  },
+}
+
+M.byId = {}
+for _, def in ipairs(M.defs) do
+  M.byId[def.id] = def
+end
+
+function M.get(id)
+  return M.byId[id]
+end
+
+function M.reason(def, snap)
+  local f = snap.fields
+  if def.category == "file" and Context.available(f.file) then
+    return "Detected file: " .. tostring(Context.basename(f.file.value))
+  end
+  if def.category == "url" and Context.available(f.url) then
+    return "Clipboard URL: " .. tostring(Context.domain(f.url.value))
+  end
+  if def.category == "project" or def.category == "git" or def.category == "terminal" then
+    if Context.available(f.project) then
+      return "Detected project: " .. tostring(Context.basename(f.project.value))
+    end
+  end
+  return "Universal command"
+end
+
+function M.preview(def, snap)
+  local lines = {}
+  local included = nil
+  local excluded = nil
+
+  if def.id == "git.push" then
+    local project = Context.available(snap.fields.project)
+      and tostring(snap.fields.project.value) or "unknown project"
+    lines = {
+      "Project    " .. project,
+      "Command    git push",
+      "Branch     current branch",
+      "Remote     origin",
+    }
+    included = { "project path", "current branch", "commit history" }
+    excluded = { "environment variables", "credentials", "other open files" }
+  else
+    lines = { def.description or def.label }
+  end
+
+  return {
+    actionId = def.id,
+    title = def.label,
+    riskLevel = def.riskLevel,
+    lines = lines,
+    included = included,
+    excluded = excluded,
+    confirmLabel = def.id == "git.push" and "Push" or def.label,
+  }
+end
+
+local function finish(done, result)
+  if result.lines == nil then result.lines = {} end
+  done(result)
+end
+
+local function copyText(text, done)
+  local previous = noctalia.clipboardText()
+  local ok = noctalia.copyToClipboard(text, "text/plain")
+  local undo = nil
+  if previous ~= nil then
+    undo = function()
+      noctalia.copyToClipboard(previous, "text/plain")
+    end
+  end
+  finish(done, { ok = ok == true, lines = { tostring(text) }, undo = undo })
+end
+
+local function runDetached(argv, done, label)
+  local launched = noctalia.runAsync(argv)
+  finish(done, {
+    ok = launched == true,
+    lines = { launched == true and (label or "Launched") or ("Could not launch " .. tostring(argv[1])) },
+  })
+end
+
+function M.execute(id, snap, done)
+  local def = M.get(id)
+  if def == nil then
+    finish(done, { ok = false, lines = { "Unknown action: " .. tostring(id) } })
+    return
+  end
+
+  local fields = snap.fields
+  local file = Context.available(fields.file) and tostring(fields.file.value) or nil
+  local project = Context.available(fields.project) and tostring(fields.project.value) or nil
+  local url = Context.available(fields.url) and tostring(fields.url.value) or nil
+
+  if id == "file.copy-path" then
+    copyText(file, done)
+    return
+  end
+
+  if id == "file.open" then
+    runDetached({ "xdg-open", file }, done, "Opening file")
+    return
+  end
+
+  if id == "file.reveal" then
+    runDetached({ "xdg-open", Context.dirname(file) }, done, "Opening folder")
+    return
+  end
+
+  if id == "project.copy-path" then
+    copyText(project, done)
+    return
+  end
+
+  if id == "git.status" then
+    noctalia.runAsync({ "git", "-C", project, "status", "--short", "--branch" }, function(res)
+      if res.timedOut then
+        finish(done, { ok = false, lines = { "git status timed out" } })
+        return
+      end
+      local lines = Context.splitLines(res.stdout)
+      if #lines == 0 then lines = { "Working tree clean" } end
+      finish(done, { ok = res.exitCode == 0, lines = lines })
+    end, 8000)
+    return
+  end
+
+  if id == "git.open-remote" then
+    noctalia.runAsync({ "git", "-C", project, "remote", "get-url", "origin" }, function(res)
+      local remote = Context.normalizeRemote(Context.trim(res.stdout))
+      if remote == nil then
+        finish(done, { ok = false, lines = { "No origin remote in this project" } })
+        return
+      end
+      local launched = noctalia.runAsync({ "xdg-open", remote })
+      finish(done, { ok = launched == true, lines = { remote } })
+    end, 4000)
+    return
+  end
+
+  if id == "git.push" then
+    noctalia.runAsync({ "git", "-C", project, "push" }, function(res)
+      local lines = Context.splitLines(res.stdout)
+      for _, line in ipairs(Context.splitLines(res.stderr)) do
+        lines[#lines + 1] = line
+      end
+      if #lines == 0 then
+        lines = { res.exitCode == 0 and "Pushed" or "Push failed" }
+      end
+      finish(done, { ok = res.exitCode == 0, lines = lines })
+    end, 60000)
+    return
+  end
+
+  if id == "url.open" then
+    runDetached({ "xdg-open", url }, done, "Opening URL")
+    return
+  end
+
+  if id == "url.copy" then
+    copyText(url, done)
+    return
+  end
+
+  if id == "terminal.open-project" then
+    local command = "cd " .. Context.shellQuote(project) .. " && exec ${SHELL:-bash}"
+    local launched = noctalia.runInTerminal(command)
+    finish(done, { ok = launched == true, lines = { project } })
+    return
+  end
+
+  if id == "terminal.open" then
+    local launched = noctalia.runInTerminal("exec ${SHELL:-bash}")
+    finish(done, { ok = launched == true, lines = { "Opened terminal" } })
+    return
+  end
+
+  finish(done, { ok = false, lines = { "Action has no implementation: " .. tostring(id) } })
+end
+
+return M

@@ -1,0 +1,647 @@
+--!nonstrict
+-- Contextual Launcher - headless service.
+--
+-- The only entry that touches the compositor, clipboard, processes, storage,
+-- and execution. UI entries read published state and send commands.
+
+local Context = require("./lib/context.luau")
+local Compositor = require("./lib/compositor.luau")
+local Actions = require("./lib/actions.luau")
+local Store = require("./lib/store.luau")
+local Score = require("./lib/score.luau")
+local Enrich = require("./lib/enrich.luau")
+
+local PANEL_ID = "ModernByte/contextual-launcher:palette"
+
+local SESSION = "contextual/session"
+local ACTIONS = "contextual/actions"
+local RUN = "contextual/run"
+local STATUS = "contextual/status"
+local LIVE = "contextual/live"
+local COMMAND = "contextual/command"
+
+local settings = { quick_limit = 5, enable_clipboard = true, debug = false }
+
+local function readSettings()
+  settings.quick_limit = math.max(1, math.min(5, noctalia.getConfig("quick_limit") or 5))
+  settings.enable_clipboard = noctalia.getConfig("enable_clipboard") ~= false
+  settings.debug = noctalia.getConfig("debug") == true
+end
+
+readSettings()
+noctalia.setUpdateInterval(1000)
+
+local seq = 0
+local lastCommandNonce = nil
+
+local live = {
+  fields = Context.emptyFields(),
+  derived = Context.deriveFlags(nil),
+  updatedAt = 0,
+}
+local liveKey = nil
+local enrichAt = 0
+local enrichCache = Enrich.newCache()
+
+local comp = Compositor.newState()
+local compositorName = "unknown"
+local subId = nil
+
+local session = nil
+local pendingRun = nil
+local lastUndo = nil
+
+local pins = Store.loadPins()
+local lockedPref = Store.loadLocked()
+
+local function nextSeq()
+  seq = seq + 1
+  return seq
+end
+
+local function log(message)
+  if settings.debug then
+    noctalia.log("contextual: " .. tostring(message))
+  end
+end
+
+local function publishStatus(state, reason)
+  noctalia.state.set(STATUS, { seq = nextSeq(), state = state, reason = reason })
+end
+
+local function publishRun(run)
+  run.seq = nextSeq()
+  noctalia.state.set(RUN, run)
+end
+
+local function publishLive()
+  noctalia.state.set(LIVE, {
+    seq = nextSeq(),
+    takenAt = live.updatedAt,
+    header = Context.header({ fields = live.fields, derived = live.derived }),
+    fields = live.fields,
+    derived = live.derived,
+  })
+end
+
+-- Forward declarations: the command watcher below refers to all of these.
+local summon, dismiss, refreshSnapshot, lockSnapshot, unlockSnapshot
+local executeAction, confirmRun, cancelRun, undoRun, togglePin
+local publishSession, publishActions
+
+local function validateLocked(snap)
+  local f = snap.fields
+  if Context.available(f.project) then
+    if not noctalia.fileExists(tostring(f.project.value)) then
+      return false, "project closed"
+    end
+  end
+  if Context.available(f.file) then
+    if not noctalia.fileExists(tostring(f.file.value)) then
+      return false, "file missing"
+    end
+  end
+  return true, nil
+end
+
+local function applyCompositorContext()
+  local win = Compositor.focusedWindow(comp)
+  local ws = Compositor.focusedWorkspace(comp)
+  local fields = Context.emptyFields()
+
+  local class = win and win.app_id or nil
+  local title = win and win.title or nil
+  local pid = win and win.pid or nil
+
+  if win then
+    fields.application = Context.field(
+      Context.appDisplayName(class), "compositor", "verified", "focused window"
+    )
+    fields["class"] = Context.field(class, "compositor", "verified", "focused window")
+    fields.title = Context.field(title, "compositor", "verified", "focused window")
+    if pid ~= nil then
+      fields.pid = Context.field(pid, "compositor", "verified", "focused window")
+    end
+  end
+
+  if ws then
+    local name = ws.name or ("workspace " .. tostring(ws.idx or ws.id or "?"))
+    fields.workspace = Context.field(name, "compositor", "verified", "focused workspace")
+  end
+
+  local output = noctalia.focusedOutputName() or (ws and ws.output) or nil
+  if output then
+    fields.output = Context.field(output, "compositor", "verified", "focused output")
+  end
+
+  if settings.enable_clipboard then
+    local text = noctalia.clipboardText()
+    if text and text ~= "" then
+      fields.clipboardText = Context.field(text, "clipboard", "verified", "clipboard")
+    end
+  end
+
+  if Context.available(fields.clipboardText) and Context.isUrl(fields.clipboardText.value) then
+    fields.url = Context.field(fields.clipboardText.value, "clipboard", "inferred", "clipboard")
+  end
+
+  live.fields = fields
+  live.derived = Context.deriveFlags(class)
+  live.updatedAt = noctalia.nowMs()
+
+  local key = tostring(class or "") .. "|" .. tostring(pid or "") .. "|" .. tostring(title or "")
+  if key ~= liveKey then
+    liveKey = key
+    enrichAt = noctalia.nowMs() + 300
+  end
+
+  publishLive()
+end
+
+local function startCompositor()
+  local name = "unknown"
+  if noctalia.compositor and noctalia.compositor.name then
+    local ok, detected = pcall(noctalia.compositor.name)
+    if ok and detected then name = detected end
+  end
+  compositorName = name
+
+  local options = nil
+  if name == "umbriel" then
+    options = { events = { "windows", "workspaces", "outputs" } }
+  end
+
+  local ok, id = pcall(noctalia.compositor.subscribe, options, function(event, data)
+    if event == "error" then
+      publishStatus("degraded", "compositor: " .. tostring(data))
+      return
+    end
+    if event == "reset" then
+      Compositor.reset(comp)
+      publishStatus("degraded", "compositor stream reset")
+      return
+    end
+    if Compositor.handle(comp, compositorName, event, data) then
+      applyCompositorContext()
+      publishStatus("healthy", nil)
+    end
+  end)
+
+  if ok and id ~= nil then
+    subId = id
+    publishStatus("healthy", nil)
+  else
+    publishStatus("degraded", "no compositor event stream on " .. tostring(name))
+  end
+end
+
+publishSession = function()
+  if session == nil then
+    noctalia.state.set(SESSION, nil)
+    return
+  end
+  local snap = session.snapshot
+  noctalia.state.set(SESSION, {
+    seq = nextSeq(),
+    snapshotId = snap.id,
+    takenAt = snap.takenAt,
+    status = session.status,
+    locked = snap.locked,
+    invalidReason = session.invalidReason,
+    header = Context.header(snap),
+    fields = snap.fields,
+    derived = snap.derived,
+  })
+end
+
+publishActions = function()
+  if session == nil then
+    noctalia.state.set(ACTIONS, nil)
+    return
+  end
+
+  local candidates = Score.candidates(session.snapshot, pins)
+
+  -- Show only the lock action that applies to the current lock state.
+  local filtered = {}
+  for _, candidate in ipairs(candidates) do
+    local hidden = (candidate.actionId == "context.lock" and session.snapshot.locked)
+      or (candidate.actionId == "context.unlock" and not session.snapshot.locked)
+    if not hidden then filtered[#filtered + 1] = candidate end
+  end
+  candidates = filtered
+
+  if session.status == "stale" then
+    local universal = {}
+    for _, candidate in ipairs(candidates) do
+      local def = Actions.get(candidate.actionId)
+      if def and #(def.requiredContext or {}) == 0 then
+        universal[#universal + 1] = candidate
+      end
+    end
+    candidates = universal
+  end
+
+  noctalia.state.set(ACTIONS, {
+    seq = nextSeq(),
+    snapshotId = session.snapshot.id,
+    quick = Score.quick(candidates, settings.quick_limit),
+    all = candidates,
+  })
+end
+
+summon = function()
+  local snap
+  local status = "loading"
+  local invalidReason = nil
+
+  if lockedPref and lockedPref.snapshot then
+    snap = Context.deepCopySnapshot(lockedPref.snapshot)
+    snap.locked = true
+    local valid, reason = validateLocked(snap)
+    if valid then
+      status = "ready"
+    else
+      status = "stale"
+      invalidReason = reason
+    end
+  else
+    snap = {
+      id = "snap-" .. tostring(noctalia.nowMs()) .. "-" .. tostring(nextSeq()),
+      takenAt = noctalia.nowMs(),
+      locked = false,
+      fields = Context.deepCopyFields(live.fields),
+      derived = Context.deepCopyFlags(live.derived),
+    }
+  end
+
+  session = { snapshot = snap, status = status, invalidReason = invalidReason }
+  pendingRun = nil
+  lastUndo = nil
+
+  publishSession()
+  publishActions()
+  publishRun({ mode = "idle" })
+
+  if status == "loading" then
+    Enrich.enrich(snap.fields, enrichCache, function()
+      if session == nil or session.snapshot.id ~= snap.id then return end
+      session.status = Context.hasContext(snap) and "ready" or "no-context"
+      publishSession()
+      publishActions()
+    end)
+  end
+end
+
+dismiss = function()
+  session = nil
+  pendingRun = nil
+  lastUndo = nil
+  noctalia.state.set(SESSION, nil)
+  noctalia.state.set(ACTIONS, nil)
+  publishRun({ mode = "idle" })
+end
+
+refreshSnapshot = function()
+  if session == nil then
+    -- The service was restarted mid-session (or the panel opened early).
+    -- Rebuild a session from live context instead of leaving the UI stuck.
+    summon()
+    return
+  end
+
+  if session.snapshot.locked then
+    local valid, reason = validateLocked(session.snapshot)
+    if valid then
+      session.status = "ready"
+      session.invalidReason = nil
+    else
+      session.status = "stale"
+      session.invalidReason = reason
+    end
+    publishSession()
+    publishActions()
+    return
+  end
+
+  local snap = {
+    id = "snap-" .. tostring(noctalia.nowMs()) .. "-" .. tostring(nextSeq()),
+    takenAt = noctalia.nowMs(),
+    locked = false,
+    fields = Context.deepCopyFields(live.fields),
+    derived = Context.deepCopyFlags(live.derived),
+  }
+
+  session = { snapshot = snap, status = "loading", invalidReason = nil }
+  pendingRun = nil
+  publishSession()
+  publishActions()
+
+  Enrich.enrich(snap.fields, enrichCache, function()
+    if session == nil or session.snapshot.id ~= snap.id then return end
+    session.status = Context.hasContext(snap) and "ready" or "no-context"
+    publishSession()
+    publishActions()
+  end)
+end
+
+lockSnapshot = function()
+  if session == nil then return end
+  local valid = session.status ~= "stale"
+  session.snapshot.locked = true
+  lockedPref = {
+    snapshot = Context.deepCopySnapshot(session.snapshot),
+    lockedAt = noctalia.nowMs(),
+    valid = valid,
+    invalidReason = session.invalidReason,
+  }
+  Store.saveLocked(lockedPref)
+  publishSession()
+  publishActions()
+end
+
+unlockSnapshot = function()
+  lockedPref = nil
+  Store.clearLocked()
+  if session ~= nil then
+    session.snapshot.locked = false
+  end
+  publishSession()
+  publishActions()
+end
+
+local function runNow(def, snap, runId)
+  if def.id == "context.refresh" then
+    refreshSnapshot()
+    publishRun({ mode = "idle" })
+    return
+  end
+  if def.id == "context.lock" then
+    lockSnapshot()
+    publishRun({ mode = "idle" })
+    return
+  end
+  if def.id == "context.unlock" then
+    unlockSnapshot()
+    publishRun({ mode = "idle" })
+    return
+  end
+
+  publishRun({
+    mode = "running",
+    runId = runId,
+    actionId = def.id,
+    title = def.label,
+  })
+
+  Actions.execute(def.id, snap, function(result)
+    if result.ok then
+      lastUndo = result.undo
+      publishRun({
+        mode = "result",
+        runId = runId,
+        actionId = def.id,
+        title = def.label,
+        ok = true,
+        lines = result.lines or {},
+        canUndo = result.undo ~= nil,
+      })
+    else
+      publishRun({
+        mode = "error",
+        runId = runId,
+        actionId = def.id,
+        title = def.label,
+        lines = result.lines or {},
+        message = result.message,
+      })
+    end
+  end)
+end
+
+executeAction = function(actionId, snapshotId)
+  if session == nil then
+    publishRun({
+      mode = "error",
+      actionId = actionId,
+      title = "Context not ready",
+      lines = { "Press Ctrl+R or reopen the palette to take a snapshot." },
+    })
+    return
+  end
+  if snapshotId ~= session.snapshot.id then
+    publishRun({
+      mode = "error",
+      actionId = actionId,
+      title = "Context changed",
+      lines = { "This action was bound to an older snapshot. Refresh and try again." },
+    })
+    return
+  end
+
+  local def = Actions.get(actionId)
+  if def == nil then
+    publishRun({ mode = "error", actionId = actionId, title = "Unknown action", lines = {} })
+    return
+  end
+
+  if session.status == "stale" and #(def.requiredContext or {}) > 0 then
+    publishRun({
+      mode = "error",
+      actionId = actionId,
+      title = def.label,
+      lines = { session.invalidReason or "The locked context is no longer valid." },
+    })
+    return
+  end
+
+  local missing = nil
+  for _, name in ipairs(def.requiredContext or {}) do
+    if not Context.available(session.snapshot.fields[name]) then
+      missing = name
+      break
+    end
+  end
+  if missing ~= nil then
+    publishRun({
+      mode = "error",
+      actionId = actionId,
+      title = def.label,
+      lines = { "Missing context: " .. missing },
+    })
+    return
+  end
+
+  local runId = "run-" .. tostring(noctalia.nowMs()) .. "-" .. tostring(nextSeq())
+
+  if def.riskLevel == "modify" or def.riskLevel == "external" or def.riskLevel == "critical" then
+    local preview = Actions.preview(def, session.snapshot)
+    pendingRun = { runId = runId, actionId = def.id, def = def, snap = session.snapshot }
+    publishRun({
+      mode = "preview",
+      runId = runId,
+      actionId = def.id,
+      title = preview.title,
+      riskLevel = preview.riskLevel,
+      lines = preview.lines,
+      included = preview.included,
+      excluded = preview.excluded,
+      confirmLabel = preview.confirmLabel,
+    })
+    return
+  end
+
+  runNow(def, session.snapshot, runId)
+end
+
+confirmRun = function(runId)
+  if pendingRun == nil or pendingRun.runId ~= runId then return end
+  local pending = pendingRun
+  pendingRun = nil
+  runNow(pending.def, pending.snap, pending.runId)
+end
+
+cancelRun = function()
+  pendingRun = nil
+  publishRun({ mode = "idle" })
+end
+
+undoRun = function(runId)
+  if lastUndo == nil then
+    publishRun({ mode = "idle" })
+    return
+  end
+  lastUndo()
+  lastUndo = nil
+  publishRun({
+    mode = "result",
+    runId = runId,
+    title = "Undo",
+    ok = true,
+    lines = { "Restored the previous state." },
+    canUndo = false,
+  })
+end
+
+togglePin = function(actionId)
+  if pins[actionId] ~= nil then
+    pins[actionId] = nil
+  else
+    local used = {}
+    for _, slot in pairs(pins) do used[slot] = true end
+    local free = nil
+    for slot = 1, 5 do
+      if not used[slot] then free = slot; break end
+    end
+    if free == nil then
+      log("pin slots are full")
+      return
+    end
+    pins[actionId] = free
+  end
+  Store.savePins(pins)
+  publishActions()
+end
+
+local function refreshLive()
+  enrichAt = 0
+  local fields = live.fields
+  Enrich.enrich(fields, enrichCache, function()
+    if live.fields == fields then
+      live.updatedAt = noctalia.nowMs()
+      publishLive()
+    end
+  end)
+end
+
+-- Command channel: UI writes intents here; only the service acts on them.
+noctalia.state.watch(COMMAND, function(cmd)
+  if type(cmd) ~= "table" then return end
+  if cmd.nonce ~= nil then
+    if cmd.nonce == lastCommandNonce then return end
+    lastCommandNonce = cmd.nonce
+  end
+
+  local action = cmd.action
+  if action == "summon" then
+    summon()
+  elseif action == "dismiss" then
+    dismiss()
+  elseif action == "refresh" then
+    refreshSnapshot()
+  elseif action == "lock" then
+    lockSnapshot()
+  elseif action == "unlock" then
+    unlockSnapshot()
+  elseif action == "execute" then
+    executeAction(cmd.actionId, cmd.snapshotId)
+  elseif action == "confirm" then
+    confirmRun(cmd.runId)
+  elseif action == "cancelRun" then
+    cancelRun()
+  elseif action == "undo" then
+    undoRun(cmd.runId)
+  elseif action == "clearRun" then
+    publishRun({ mode = "idle" })
+  elseif action == "pin" then
+    togglePin(cmd.actionId)
+  elseif action == "refreshLive" then
+    refreshLive()
+  end
+end)
+
+function update()
+  if enrichAt > 0 and noctalia.nowMs() >= enrichAt then
+    enrichAt = 0
+    local fields = live.fields
+    Enrich.enrich(fields, enrichCache, function()
+      if live.fields == fields then
+        live.updatedAt = noctalia.nowMs()
+        publishLive()
+      end
+    end)
+  end
+end
+
+function onConfigChanged()
+  readSettings()
+  publishLive()
+  publishActions()
+end
+
+function onEnable()
+  refreshLive()
+end
+
+function onExit(_signal, reason)
+  if subId ~= nil and noctalia.compositor and noctalia.compositor.unsubscribe then
+    pcall(noctalia.compositor.unsubscribe, subId)
+    subId = nil
+  end
+  log("exit " .. tostring(reason))
+end
+
+function onIpc(event, payload)
+  if event == "summon" or event == "open" then
+    noctalia.togglePanel(PANEL_ID)
+  elseif event == "refresh" then
+    refreshSnapshot()
+  elseif event == "lock" then
+    lockSnapshot()
+  elseif event == "unlock" then
+    unlockSnapshot()
+  elseif event == "refreshLive" then
+    refreshLive()
+  elseif event == "execute" and session ~= nil and payload ~= nil and payload ~= "" then
+    executeAction(payload, session.snapshot.id)
+  end
+end
+
+-- A service restart must not leave stale UI state behind. The panel keeps
+-- rendering; the next summon (or Ctrl+R) builds a fresh session.
+noctalia.state.set(SESSION, nil)
+noctalia.state.set(ACTIONS, nil)
+publishRun({ mode = "idle" })
+
+startCompositor()
+applyCompositorContext()

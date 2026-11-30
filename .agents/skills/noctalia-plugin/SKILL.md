@@ -32,11 +32,12 @@ hosting is in `docs/PRODUCT-MAPPING.md`.
 
 | Channel | Writer | Meaning |
 |---|---|---|
-| `contextual/snapshot` | service | frozen session snapshot (null when overlay closed) |
+| `contextual/session` | service | frozen session snapshot + lock state (null when overlay closed) |
 | `contextual/live` | service | latest focus; never used by an open session |
 | `contextual/actions` | service | ranked, already capped for Quick; full set for Command |
-| `contextual/run` | service | preview / workflow progress |
+| `contextual/run` | service | preview / run progress / error |
 | `contextual/status` | service | `healthy` / `degraded` / `error` |
+| `contextual/command` | UI | intents (summon, refresh, lock, execute, confirm, ...) |
 
 Use a single nested table per channel, published atomically. UI is a read-only consumer.
 
