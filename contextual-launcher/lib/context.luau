@@ -27,7 +27,9 @@ local APP_NAMES = {
   ["konsole"] = "Konsole",
   ["code"] = "VS Code",
   ["code-oss"] = "VS Code",
+  ["com.microsoft.VSCode"] = "VS Code",
   ["codium"] = "VSCodium",
+  ["com.vscodium.codium"] = "VSCodium",
   ["cursor"] = "Cursor",
   ["zed"] = "Zed",
   ["dev.zed.Zed"] = "Zed",
@@ -41,6 +43,7 @@ local APP_NAMES = {
 
 local EDITOR_APPS = {
   code = true, ["code-oss"] = true, codium = true, cursor = true,
+  ["com.microsoft.VSCode"] = true, ["com.vscodium.codium"] = true,
   zed = true, ["dev.zed.Zed"] = true, neovide = true, neovim = true,
   nvim = true, emacs = true, ["sublime_text"] = true, helix = true,
 }
@@ -231,17 +234,25 @@ function M.parseTitle(title)
   end
 
   -- Drop a trailing application name ("file.cs - project - Visual Studio Code").
+  local droppedAppSuffix = false
   if #parts > 1 then
     for _, app in ipairs(APP_SUFFIXES) do
       if parts[#parts] == app then
         table.remove(parts)
+        droppedAppSuffix = true
         break
       end
     end
   end
 
   local function looksFile(s)
-    return s:match("%.[%w]+$") ~= nil and s:find("/", 1, true) == nil
+    local name, ext = s:match("^(.-)%.([%w]+)$")
+    if name == nil or ext == nil then return false end
+    if #ext < 1 or #ext > 5 then return false end
+    -- A version-like token ("1.148.0") is not a file; an extension has letters.
+    if not ext:match("%a") then return false end
+    if name:find("[%s:]") then return false end
+    return s:find("/", 1, true) == nil
   end
 
   if #parts >= 2 then
@@ -251,7 +262,10 @@ function M.parseTitle(title)
     if looksFile(parts[#parts]) then
       return parts[1], parts[#parts]
     end
-    return parts[1], nil
+    -- No file in the title. With an app suffix dropped, the project is the
+    -- last remaining part ("Release Notes: x - noctalia - Visual Studio Code");
+    -- otherwise keep the historical first-part guess.
+    return (droppedAppSuffix and parts[#parts] or parts[1]), nil
   end
 
   local only = parts[1]

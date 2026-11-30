@@ -95,6 +95,45 @@ local function resolveFileByName(root, name, cache, cb)
   end, 5000)
 end
 
+-- Resolve a project from the process working directory. This is the fallback
+-- for editors whose window title carries no path (a folder window, a title that
+-- only names the app), and the primary path for terminals.
+local function resolveFromCwd(pid, fileName, fields, cache, finishOnce)
+  noctalia.runAsync({ "readlink", "/proc/" .. tostring(pid) .. "/cwd" }, function(res)
+    local dir = Context.trim(res.stdout)
+    if res.exitCode ~= 0 or dir == "" then
+      fields.project = Context.unavailable("process cwd unavailable", "extractor")
+      if fileName then fields.file = Context.unavailable("file path unavailable", "extractor") end
+      finishOnce()
+      return
+    end
+
+    resolveGitRoot(dir, function(root)
+      if root == nil then
+        fields.project = Context.unavailable("not a git repository", "extractor")
+        if fileName then fields.file = Context.unavailable("file path unavailable", "extractor") end
+        finishOnce()
+        return
+      end
+
+      fields.project = Context.field(root, "extractor", "verified", "process cwd + git")
+      if fileName == nil then
+        finishOnce()
+        return
+      end
+
+      resolveFileByName(root, fileName, cache, function(path)
+        if path then
+          fields.file = Context.field(path, "extractor", "inferred", "window title + git")
+        else
+          fields.file = Context.unavailable("file not found in project", "extractor")
+        end
+        finishOnce()
+      end)
+    end)
+  end, 2500)
+end
+
 -- Mutates `fields` in place. `done` is called exactly once.
 function M.enrich(fields, cache, done)
   local class = Context.available(fields["class"]) and tostring(fields["class"].value) or nil
@@ -117,27 +156,11 @@ function M.enrich(fields, cache, done)
   end
 
   if derived.isTerminal and pid then
-    noctalia.runAsync({ "readlink", "/proc/" .. tostring(pid) .. "/cwd" }, function(res)
-      local dir = Context.trim(res.stdout)
-      if res.exitCode ~= 0 or dir == "" then
-        fields.project = Context.unavailable("process cwd unavailable", "extractor")
-        finishOnce()
-        return
-      end
-
-      resolveGitRoot(dir, function(root)
-        if root then
-          fields.project = Context.field(root, "extractor", "verified", "process cwd + git")
-        else
-          fields.project = Context.unavailable("not a git repository", "extractor")
-        end
-        finishOnce()
-      end)
-    end, 2500)
+    resolveFromCwd(pid, nil, fields, cache, finishOnce)
     return
   end
 
-  if derived.isEditor and title then
+  if derived.isEditor then
     local projectName, fileName = Context.parseTitle(title)
 
     if fileName and Context.isAbsolutePath(fileName) then
@@ -156,9 +179,15 @@ function M.enrich(fields, cache, done)
     if projectName then
       resolveProjectByName(projectName, cache, function(root)
         if root == nil then
-          fields.project = Context.unavailable("project not found", "extractor")
-          fields.file = Context.unavailable("file path unavailable", "extractor")
-          finishOnce()
+          -- The title named a project we could not find. The editor's working
+          -- directory is a stronger signal than giving up.
+          if pid then
+            resolveFromCwd(pid, fileName, fields, cache, finishOnce)
+          else
+            fields.project = Context.unavailable("project not found", "extractor")
+            fields.file = Context.unavailable("file path unavailable", "extractor")
+            finishOnce()
+          end
           return
         end
 
@@ -177,6 +206,12 @@ function M.enrich(fields, cache, done)
           finishOnce()
         end)
       end)
+      return
+    end
+
+    -- Folder windows and titles without a path: fall back to the process cwd.
+    if pid then
+      resolveFromCwd(pid, fileName, fields, cache, finishOnce)
       return
     end
   end

@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.4.0` |
-| Фаза | M2 |
-| Ветка | `feat/m2b-inbox` |
+| Плагин | `0.5.0` |
+| Фаза | M1 leftover |
+| Ветка | `feat/m1-editor-cwd` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M2b: Inbox capture (action, preview, undo, storage, Context Mode affordance) | done | `feat/m2b-inbox` |
-| reviewer | privacy (no clipboard/selection), risk/preview, storage review | done | `feat/m2b-inbox` |
-| qa | lint + harness (incl. execute/undo) + live render | done | `feat/m2b-inbox` |
+| implementer | M1 leftover: editor cwd fallback + title/app-id parsing | done | `feat/m1-editor-cwd` |
+| reviewer | extraction / Wayland app-id / parseTitle review | done | `feat/m1-editor-cwd` |
+| qa | lint + harness + live VS Code capture | done | `feat/m1-editor-cwd` |
 
 ## Implemented
 
@@ -32,7 +32,10 @@
   click summons the palette, right click refreshes live context.
 - `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing.
 - `lib/compositor.luau` — niri + Hyprland event reducer.
-- `lib/enrich.luau` — terminal cwd, git root, project-name and file resolution.
+- `lib/enrich.luau` — terminal cwd, editor cwd fallback, git root, project-name
+  and file resolution; one shared `resolveFromCwd` path.
+- `lib/context.luau` — app classification (incl. Wayland reverse-DNS ids) and
+  `parseTitle` that rejects version-like tokens and handles multi-part titles.
 - `lib/actions.luau` — Action Registry, risk levels, previews, execution,
   `needsPreview(def, forcePreview)` risk policy.
 - `lib/score.luau` — ranking, Quick cap, pinned shortcuts.
@@ -62,6 +65,9 @@
   branch names, file counts or commit counts.
 - Inbox items store only declared fields; `clipboardText` and `selection` are
   never persisted, so capture cannot leak a clipboard secret.
+- Editor context falls back to the process cwd when the title has no path; a
+  version token is never treated as a file name.
+- `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
   so no extra section is added.
@@ -90,8 +96,12 @@
   normalization, niri reducer, candidates, Quick cap, pin stability, header
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
   fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
-  previous lookup and diff, inbox shape/ring/remove, inbox execute + undo —
-  **67/67 pass**.
+  previous lookup and diff, inbox shape/ring/remove, inbox execute + undo,
+  editor cwd fallback (titled and untitled), Wayland VS Code id — **78/78 pass**.
+- Live editor: VS Code (`com.microsoft.VSCode`, folder window, title without a
+  path) → `Capture to Inbox` wrote `application = "VS Code"` and
+  `project = /home/.../contextual-launcher/noctalia` via the cwd fallback, with
+  0 ui-tree warnings. VS Code was closed and focus restored afterwards.
 - Live history: a summoned URL situation was written to `history.json`; the
   Context Mode History section rendered with **0 ui-tree warnings**;
   `clearHistory` over service IPC removed the file.
@@ -132,10 +142,9 @@ declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
 
 ## Next
 
-1. Merge this PR, tag `v0.4.0`, sync `STATE.md`.
-2. M2: Inbox triage UI, Timeline jump-back (full snapshots in history),
-   built-in workflow runs (per-step status / cancel / retry-step).
+1. Merge this PR, tag `v0.5.0`, sync `STATE.md`.
+2. M2 remains: Inbox triage UI, Timeline jump-back, built-in workflow runs
+   (per-step status / cancel / retry-step).
 3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
-4. M1 leftovers: `Alt+Enter` when a contract exists; better file extraction
-   for editors without a title path (needs live validation).
+4. `Alt+Enter` only when a contract exists.

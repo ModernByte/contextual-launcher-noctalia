@@ -90,6 +90,13 @@ project, file = Context.parseTitle("/home/me/src/app/index.ts")
 eq("title: absolute project", project, "app")
 eq("title: absolute file", file, "/home/me/src/app/index.ts")
 
+-- VS Code release-notes tab: the version is not a file, the project is last.
+project, file = Context.parseTitle("Release Notes: 1.148.0 - noctalia - Visual Studio Code")
+eq("title: app suffix release notes project", project, "noctalia")
+eq("title: app suffix release notes file", file, nil)
+eq("app: wayland VS Code name", Context.appDisplayName("com.microsoft.VSCode"), "VS Code")
+eq("app: wayland VS Code is editor", Context.deriveFlags("com.microsoft.VSCode").isEditor, true)
+
 -- context: remotes and urls
 eq("remote: scp form", Context.normalizeRemote("git@github.com:ModernByte/contextual-launcher.git"),
    "https://github.com/ModernByte/contextual-launcher")
@@ -130,6 +137,37 @@ Compositor.handle(state, "niri", "WindowFocusChanged", { id = 10 })
 eq("niri: focus regained", Compositor.focusedWindow(state).pid, 42)
 Compositor.reset(state)
 eq("niri: reset clears", Compositor.focusedWindow(state), nil)
+
+-- enrich: an editor whose title has no path falls back to the process cwd
+noctalia.runAsync = function(argv, cb)
+  if argv[1] == "readlink" then
+    cb({ exitCode = 0, stdout = "/home/me/DEV/contextual-launcher\n", stderr = "" })
+  elseif argv[1] == "git" and argv[4] == "rev-parse" then
+    cb({ exitCode = 0, stdout = "/home/me/DEV/contextual-launcher\n", stderr = "" })
+  else
+    cb({ exitCode = 1, stdout = "", stderr = "" })
+  end
+end
+local Enrich = require("./lib/enrich.luau")
+local editorFields = Context.emptyFields()
+editorFields.class = Context.field("code", "compositor", "verified", "focused window")
+editorFields.title = Context.field("contextual-launcher", "compositor", "verified", "focused window")
+editorFields.pid = Context.field(4242, "compositor", "verified", "focused window")
+local enrichDone = false
+Enrich.enrich(editorFields, Enrich.newCache(), function() enrichDone = true end)
+eq("enrich: done", enrichDone, true)
+eq("enrich: cwd project", editorFields.project.value, "/home/me/DEV/contextual-launcher")
+eq("enrich: cwd verified", editorFields.project.confidenceState, "verified")
+eq("enrich: cwd reason", editorFields.project.reason, "process cwd + git")
+
+-- An editor with no usable title still resolves through its cwd.
+local untitledEditor = Context.emptyFields()
+untitledEditor.class = Context.field("com.microsoft.VSCode", "compositor", "verified", "focused window")
+untitledEditor.pid = Context.field(4243, "compositor", "verified", "focused window")
+local untitledDone = false
+Enrich.enrich(untitledEditor, Enrich.newCache(), function() untitledDone = true end)
+eq("enrich: untitled done", untitledDone, true)
+eq("enrich: untitled project", untitledEditor.project.value, "/home/me/DEV/contextual-launcher")
 
 -- score: ranking, inferred vs verified, pins, Quick cap
 local snapshot = { fields = Context.deepCopyFields(fields), derived = Context.deriveFlags("code") }
