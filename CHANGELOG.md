@@ -5,6 +5,24 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.6.0] - M2 (Timeline jump-back)
+
+### Added
+- **Timeline jump-back**: history rows in Context Mode are clickable and
+  restore that past situation as the frozen session snapshot. The restored
+  session is locked, validates project/file existence (stale + reason if the
+  target is gone), and shows a `restored from history` badge. The next summon
+  returns to live context.
+- History records now carry a full snapshot for restore, built by
+  `History.snapshotForRestore`. `History.find` / `History.keyForSnapshot`.
+- `restoreSituation` is available on the command channel and service IPC.
+- `tests/logic_test.lua` grows to 87 checks (restore snapshot, privacy strip,
+  key lookup, find).
+
+### Privacy
+- A stored snapshot **never** contains `clipboardText` or `selection`; both are
+  erased before writing `history.json`, so a restore cannot resurrect a secret.
+
 ## [0.5.0] - M1 leftover (editor extraction)
 
 ### Added

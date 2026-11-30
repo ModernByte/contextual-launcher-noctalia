@@ -52,6 +52,9 @@ local function header(ctx)
   if session.status == "stale" then
     badge = "locked context invalid: " .. tostring(session.invalidReason or "unknown")
     badgeColor = "error"
+  elseif session.restored then
+    badge = "restored from history"
+    badgeColor = "primary"
   elseif ctx.status and ctx.status.state == "degraded" then
     badge = "Context limited"
       .. (ctx.status.reason and (": " .. tostring(ctx.status.reason)) or "")
@@ -203,14 +206,31 @@ local function historyBlock(ctx)
   local items = ctx.session and ctx.session.history or {}
   if #items == 0 then return nil end
 
+  local currentId = ctx.session and ctx.session.snapshotId
   local rows = {
-    ui.label({ text = "History", fontSize = 11, color = "on_surface/0.6" }),
+    ui.row({ align = "center", justify = "space_between" }, {
+      ui.label({ text = "History", fontSize = 11, color = "on_surface/0.6" }),
+      ui.label({ text = "click to restore", fontSize = 9, color = "on_surface/0.45" }),
+    }),
   }
   for _, item in ipairs(items) do
-    rows[#rows + 1] = ui.row({ gap = 6, align = "center", paddingV = 2 }, {
+    local isCurrent = currentId ~= nil and item.id == currentId
+    local children = {
       ui.label({ text = item.time or "", fontSize = 10, color = "on_surface/0.55", width = 44 }),
       ui.label({ text = item.label or "", fontSize = 11, maxLines = 1, flexGrow = 1 }),
-    })
+    }
+    if isCurrent then
+      children[#children + 1] = ui.label({ text = "current", fontSize = 9, color = "primary" })
+    end
+    rows[#rows + 1] = ui.row({
+      gap = 6,
+      align = "center",
+      paddingV = 2,
+      paddingH = 4,
+      radius = 6,
+      fill = isCurrent and "primary/0.10" or nil,
+      onClick = (not isCurrent) and function() ctx.onRestore(item.id) end or nil,
+    }, children)
   end
   rows[#rows + 1] = ui.button({
     text = "Clear history",

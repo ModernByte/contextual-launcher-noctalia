@@ -103,6 +103,7 @@ SituationRecord {
   id, takenAt,
   application?, project?, file?, url?, workspace?,
   key,          -- project or file or url or "global"
+  snapshot,     -- full snapshot for Timeline jump-back, secrets erased
 }
 ```
 
@@ -117,6 +118,11 @@ SituationRecord {
   `contextual/session`. `changes` only names fields the snapshot actually has
   (`project`, `file`, `url`, `application`, `workspace`); no branch/file-count/
   commit-count is invented.
+- **Timeline jump-back**: `restoreSituation(id)` copies `record.snapshot` into
+  the session (locked, `restored = true`), validates project/file existence and
+  offers stale + reason if the target is gone. `History.snapshotForRestore`
+  erases `clipboardText` and `selection` before the record is written, so a
+  stored snapshot cannot resurrect a secret.
 - The view renders the diff and the recent-situation list in Context Mode in the
   order fixed by `UX-SPEC.md` (fields → Lock/Refresh → Diff → history).
 

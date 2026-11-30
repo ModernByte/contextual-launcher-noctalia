@@ -116,7 +116,7 @@ end
 -- pure reader of state.
 local function historyFor(snap)
   if snap == nil then return {} end
-  local key = History.key(History.record(snap))
+  local key = History.keyForSnapshot(snap)
   if key == "global" then return {} end
 
   local out = {}
@@ -147,6 +147,39 @@ local function validateLocked(snap)
     end
   end
   return true, nil
+end
+
+-- Timeline jump-back: make a past situation the frozen session snapshot. The
+-- stored snapshot has no clipboard text or selection, so a restore cannot
+-- resurrect a secret. It is locked for this session; the next summon returns to
+-- live context.
+local function restoreSituation(situationId)
+  local record = History.find(history, situationId)
+  if record == nil or type(record.snapshot) ~= "table" then
+    publishRun({
+      mode = "error",
+      title = "Situation unavailable",
+      lines = { "That situation is no longer in history." },
+    })
+    return
+  end
+
+  local snap = Context.deepCopySnapshot(record.snapshot)
+  snap.locked = true
+  local valid, reason = validateLocked(snap)
+
+  session = {
+    snapshot = snap,
+    status = valid and "ready" or "stale",
+    invalidReason = (not valid) and reason or nil,
+    diff = nil,
+    restored = true,
+  }
+  pendingRun = nil
+  lastUndo = nil
+  publishSession()
+  publishActions()
+  publishRun({ mode = "idle" })
 end
 
 local function applyCompositorContext()
@@ -258,6 +291,7 @@ publishSession = function()
     derived = snap.derived,
     diff = session.diff,
     history = historyFor(snap),
+    restored = session.restored,
   })
 end
 
@@ -639,6 +673,8 @@ noctalia.state.watch(COMMAND, function(cmd)
     refreshLive()
   elseif action == "clearHistory" then
     clearHistory()
+  elseif action == "restoreSituation" then
+    restoreSituation(cmd.situationId)
   end
 end)
 
@@ -686,6 +722,8 @@ function onIpc(event, payload)
     refreshLive()
   elseif event == "clearHistory" then
     clearHistory()
+  elseif event == "restoreSituation" and payload ~= nil and payload ~= "" then
+    restoreSituation(payload)
   elseif event == "execute" and session ~= nil and payload ~= nil and payload ~= "" then
     executeAction(payload, session.snapshot.id)
   end

@@ -22,6 +22,17 @@ local function value(field)
   return nil
 end
 
+-- A full snapshot kept for Timeline jump-back. Clipboard text and selection are
+-- deliberately erased: they are transient and may hold secrets, and the spec
+-- never persists them.
+function M.snapshotForRestore(snap)
+  local copy = Context.deepCopySnapshot(snap)
+  copy.locked = true
+  copy.fields.clipboardText = Context.unavailable("not stored in history", "user")
+  copy.fields.selection = Context.unavailable("not stored in history", "user")
+  return copy
+end
+
 function M.record(snap)
   local fields = snap.fields
   local record = {
@@ -32,13 +43,26 @@ function M.record(snap)
     file = value(fields.file),
     url = value(fields.url),
     workspace = value(fields.workspace),
+    snapshot = M.snapshotForRestore(snap),
   }
   record.key = record.project or record.file or record.url or "global"
   return record
 end
 
+function M.find(list, id)
+  for _, item in ipairs(list or {}) do
+    if item.id == id then return item end
+  end
+  return nil
+end
+
 function M.key(record)
   return record.key or record.project or record.file or record.url or "global"
+end
+
+function M.keyForSnapshot(snap)
+  local fields = snap.fields or {}
+  return value(fields.project) or value(fields.file) or value(fields.url) or "global"
 end
 
 function M.same(a, b)
