@@ -10,6 +10,7 @@ local Actions = require("./lib/actions.luau")
 local Store = require("./lib/store.luau")
 local Score = require("./lib/score.luau")
 local Enrich = require("./lib/enrich.luau")
+local History = require("./lib/history.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -20,12 +21,13 @@ local STATUS = "contextual/status"
 local LIVE = "contextual/live"
 local COMMAND = "contextual/command"
 
-local settings = { quick_limit = 5, enable_clipboard = true, debug = false }
+local settings = { quick_limit = 5, enable_clipboard = true, debug = false, history_limit = 20 }
 
 local function readSettings()
   settings.quick_limit = math.max(1, math.min(5, noctalia.getConfig("quick_limit") or 5))
   settings.enable_clipboard = noctalia.getConfig("enable_clipboard") ~= false
   settings.debug = noctalia.getConfig("debug") == true
+  settings.history_limit = math.max(1, math.min(50, noctalia.getConfig("history_limit") or 20))
 end
 
 readSettings()
@@ -53,6 +55,7 @@ local lastUndo = nil
 
 local pins = Store.loadPins()
 local lockedPref = Store.loadLocked()
+local history = Store.loadHistory()
 
 local function nextSeq()
   seq = seq + 1
@@ -88,6 +91,48 @@ end
 local summon, dismiss, refreshSnapshot, lockSnapshot, unlockSnapshot
 local executeAction, confirmRun, cancelRun, undoRun, togglePin
 local publishSession, publishActions
+
+-- A situation is recorded once per project/file/url group; re-summoning the
+-- same situation refreshes the head instead of pushing a duplicate. The diff is
+-- computed against the previous situation in the same group (PRODUCT.md §3).
+local function rememberSnapshot(snap)
+  if snap.locked then return nil end
+  local record = History.record(snap)
+  if History.key(record) == "global" then return nil end
+  local previous = History.previous(history, record)
+  history = History.push(history, record, settings.history_limit)
+  Store.saveHistory(history)
+  return History.diff(previous, record)
+end
+
+local function clearHistory()
+  history = {}
+  Store.clearHistory()
+  log("history cleared")
+end
+
+-- Recent situations in the same project/file/url group, newest first, for the
+-- Context Mode history section. Formatted in the service so the view stays a
+-- pure reader of state.
+local function historyFor(snap)
+  if snap == nil then return {} end
+  local key = History.key(History.record(snap))
+  if key == "global" then return {} end
+
+  local out = {}
+  for _, item in ipairs(history) do
+    if History.key(item) == key then
+      out[#out + 1] = {
+        id = item.id,
+        takenAt = item.takenAt,
+        time = noctalia.formatTime("%H:%M", math.floor((tonumber(item.takenAt) or 0) / 1000)),
+        label = History.label(item),
+      }
+      if #out >= 8 then break end
+    end
+  end
+  return out
+end
 
 local function validateLocked(snap)
   local f = snap.fields
@@ -211,6 +256,8 @@ publishSession = function()
     header = Context.header(snap),
     fields = snap.fields,
     derived = snap.derived,
+    diff = session.diff,
+    history = historyFor(snap),
   })
 end
 
@@ -287,6 +334,7 @@ summon = function()
     Enrich.enrich(snap.fields, enrichCache, function()
       if session == nil or session.snapshot.id ~= snap.id then return end
       session.status = Context.hasContext(snap) and "ready" or "no-context"
+      session.diff = rememberSnapshot(snap)
       publishSession()
       publishActions()
     end)
@@ -340,6 +388,7 @@ refreshSnapshot = function()
   Enrich.enrich(snap.fields, enrichCache, function()
     if session == nil or session.snapshot.id ~= snap.id then return end
     session.status = Context.hasContext(snap) and "ready" or "no-context"
+    session.diff = rememberSnapshot(snap)
     publishSession()
     publishActions()
   end)
@@ -588,6 +637,8 @@ noctalia.state.watch(COMMAND, function(cmd)
     togglePin(cmd.actionId)
   elseif action == "refreshLive" then
     refreshLive()
+  elseif action == "clearHistory" then
+    clearHistory()
   end
 end)
 
@@ -633,6 +684,8 @@ function onIpc(event, payload)
     unlockSnapshot()
   elseif event == "refreshLive" then
     refreshLive()
+  elseif event == "clearHistory" then
+    clearHistory()
   elseif event == "execute" and session ~= nil and payload ~= nil and payload ~= "" then
     executeAction(payload, session.snapshot.id)
   end

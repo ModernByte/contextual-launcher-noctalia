@@ -135,6 +135,12 @@ command, branch and remote and lists included/excluded data before running.
   (lib changes reload through the entry that requires them).
 - The pure-logic harness `tests/logic_test.lua` runs under stock Lua 5.4+ with a
   mocked `noctalia` global: `lua tests/logic_test.lua` from the repo root.
+- Situation history writes `history.json` under the plugin data dir (atomic) and
+  `noctalia msg plugin ModernByte/contextual-launcher:service all clearHistory`
+  removes it. `noctalia.formatTime("%H:%M", unixSeconds)` is used service-side to
+  label history rows; the view stays a pure reader.
+- `history_limit` is a declared int setting (1–50, default 20) and limits the
+  persisted ring buffer.
 
 ## Known limitations (MVP)
 

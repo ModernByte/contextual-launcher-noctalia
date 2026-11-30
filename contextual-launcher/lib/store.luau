@@ -89,4 +89,24 @@ function M.clearLocked()
   M.remove("locked.json")
 end
 
+function M.loadHistory()
+  local raw = M.read("history.json", nil)
+  if type(raw) ~= "table" then return {} end
+  local out = {}
+  for _, item in ipairs(raw) do
+    if type(item) == "table" and type(item.id) == "string" then
+      out[#out + 1] = item
+    end
+  end
+  return out
+end
+
+function M.saveHistory(history)
+  return M.write("history.json", history or {})
+end
+
+function M.clearHistory()
+  M.remove("history.json")
+end
+
 return M

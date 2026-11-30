@@ -64,6 +64,7 @@ local Compositor = require("./lib/compositor.luau")
 local Actions = require("./lib/actions.luau")
 local Score = require("./lib/score.luau")
 local Search = require("./lib/search.luau")
+local History = require("./lib/history.luau")
 
 -- --- assertions ------------------------------------------------------------
 local pass, fail = 0, 0
@@ -161,6 +162,49 @@ eq("preview: push cannot undo",
    Actions.preview(Actions.get("git.push"), snapshot).supportsUndo, false)
 eq("preview: copy path can undo",
    Actions.preview(Actions.get("file.copy-path"), snapshot).supportsUndo, true)
+
+-- history / Context Diff
+local recordA = History.record(snapshot)
+eq("history: identity key", recordA.key, "/home/me/src/ModernByte")
+eq("history: keeps file", recordA.file,
+   "/home/me/src/ModernByte/src/AuthService.cs")
+
+local historyList = History.push({}, recordA, 2)
+eq("history: push head", historyList[1].id, recordA.id)
+
+local duplicate = {
+  id = "snap-b", takenAt = 2,
+  project = recordA.project, file = recordA.file, url = recordA.url,
+  application = recordA.application, workspace = recordA.workspace,
+  key = recordA.key,
+}
+local deduped = History.push(historyList, duplicate, 2)
+eq("history: dedupe head", deduped[1].id, "snap-b")
+eq("history: dedupe length", #deduped, 1)
+
+local changed = {
+  id = "snap-c", takenAt = 3,
+  project = recordA.project,
+  file = "/home/me/src/ModernByte/src/Main.cs",
+  url = recordA.url, application = recordA.application,
+  workspace = recordA.workspace, key = recordA.key,
+}
+local previous = History.previous(historyList, changed)
+eq("history: previous same project", previous.id, recordA.id)
+local delta = History.diff(previous, changed)
+check("diff: present", delta ~= nil, delta)
+eq("diff: previous label", delta.previous, "ModernByte / AuthService.cs")
+eq("diff: current label", delta.current, "ModernByte / Main.cs")
+check("diff: file change line",
+  delta.changes[1]:find("file: AuthService.cs", 1, true) ~= nil, delta.changes[1])
+eq("diff: identical is nil", History.diff(recordA, recordA), nil)
+
+local capped = {}
+for i = 1, 5 do
+  capped = History.push(capped, { id = "r" .. i, takenAt = i, project = "/p" .. i, key = "/p" .. i }, 3)
+end
+eq("history: ring limit", #capped, 3)
+eq("history: newest first", capped[1].id, "r5")
 
 -- search: alias and fuzzy
 local byAlias = Search.filter(candidates, "push")

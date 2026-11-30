@@ -8,6 +8,10 @@
       "label": "Read clipboard",
       "description": "Use clipboard text for URL context and actions."
     },
+    "history_limit": {
+      "label": "Situation history",
+      "description": "How many recent situations to keep locally for Context Diff and the Timeline (1-50)."
+    },
     "debug": {
       "label": "Debug logging",
       "description": "Write extractor and execution details to the Noctalia log."

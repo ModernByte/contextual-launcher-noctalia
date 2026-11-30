@@ -171,6 +171,57 @@ local function list(ctx)
   }, rows)
 end
 
+local function diffBlock(ctx)
+  local diff = ctx.session and ctx.session.diff
+  if diff == nil then return nil end
+
+  local rows = {
+    ui.label({ text = "Diff", fontSize = 11, color = "on_surface/0.6" }),
+    ui.row({ gap = 6, align = "center", paddingV = 2 }, {
+      ui.label({ text = "Previous", fontSize = 10, color = "on_surface/0.55", width = 72 }),
+      ui.label({ text = diff.previous or "—", fontSize = 11, maxLines = 1, flexGrow = 1 }),
+    }),
+    ui.row({ gap = 6, align = "center", paddingV = 2 }, {
+      ui.label({ text = "Current", fontSize = 10, color = "on_surface/0.55", width = 72 }),
+      ui.label({ text = diff.current or "—", fontSize = 11, maxLines = 1, flexGrow = 1 }),
+    }),
+  }
+
+  for _, change in ipairs(diff.changes or {}) do
+    rows[#rows + 1] = ui.label({
+      text = change,
+      fontSize = 10,
+      color = "on_surface/0.7",
+      maxLines = 1,
+    })
+  end
+
+  return ui.column({ gap = 3 }, rows)
+end
+
+local function historyBlock(ctx)
+  local items = ctx.session and ctx.session.history or {}
+  if #items == 0 then return nil end
+
+  local rows = {
+    ui.label({ text = "History", fontSize = 11, color = "on_surface/0.6" }),
+  }
+  for _, item in ipairs(items) do
+    rows[#rows + 1] = ui.row({ gap = 6, align = "center", paddingV = 2 }, {
+      ui.label({ text = item.time or "", fontSize = 10, color = "on_surface/0.55", width = 44 }),
+      ui.label({ text = item.label or "", fontSize = 11, maxLines = 1, flexGrow = 1 }),
+    })
+  end
+  rows[#rows + 1] = ui.button({
+    text = "Clear history",
+    variant = "ghost",
+    controlSize = "sm",
+    onClick = function() ctx.onClearHistory() end,
+  })
+
+  return ui.column({ gap = 3 }, rows)
+end
+
 local function context(ctx)
   local session = ctx.session
   local fields = session and session.fields or {}
@@ -224,11 +275,17 @@ local function context(ctx)
     }),
   }
 
-  return ui.column({ flexGrow = 1, gap = 8 }, {
+  local children = {
     ui.label({ text = "Context", fontSize = 11, color = "on_surface/0.6" }),
     ui.scroll({ flexGrow = 1 }, rows),
     ui.row({ gap = 8, align = "center" }, buttons),
-  })
+  }
+  local diff = diffBlock(ctx)
+  if diff then children[#children + 1] = diff end
+  local recent = historyBlock(ctx)
+  if recent then children[#children + 1] = recent end
+
+  return ui.column({ flexGrow = 1, gap = 8 }, children)
 end
 
 local function runBlock(ctx)

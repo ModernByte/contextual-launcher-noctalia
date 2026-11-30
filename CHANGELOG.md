@@ -5,6 +5,30 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.3.0] - M2 (Context Diff + situation history)
+
+### Added
+- **Context Diff** in Context Mode: the current situation is compared with the
+  previous one in the same project/file/url group, showing `Previous`,
+  `Current` and the changed fields. Only fields the snapshot actually has are
+  reported; no invented branch/file/commit counts.
+- **Situation history**: newest-first ring buffer of compact records in
+  `history.json` (atomic write), capped by the new `history_limit` setting
+  (1–50, default 20). Re-summoning the same situation refreshes the head
+  instead of duplicating it. Context Mode lists the recent situations for the
+  current group and offers `Clear history`.
+- `lib/history.luau` pure helpers (`record`, `key`, `same`, `push`, `previous`,
+  `label`, `diff`) and `Store.loadHistory` / `saveHistory` / `clearHistory`.
+- `contextual/session` now carries `diff` and `history`; `clearHistory` is
+  available on the command channel and service IPC.
+- `tests/logic_test.lua` grows to 48 checks (history identity, dedupe, ring
+  limit, previous lookup, diff, same-situation).
+
+### Changed
+- `docs/ARCHITECTURE.md` documents the situation record, ring buffer and diff
+  shape; `ROADMAP.md` marks Context Diff and situation history done, with
+  Timeline jump-back still open.
+
 ## [0.2.0] - M1
 
 ### Added

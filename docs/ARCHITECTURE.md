@@ -92,6 +92,34 @@ type ActionCandidate = {
 - Contents: user rules, usage statistics, history (ring buffer), AI provider config, feature flags.
 - Migration: versioned schema with automatic one-shot upgrades and backup of the previous file.
 
+### Situation history and Context Diff (M2)
+
+`lib/history.luau` is pure: it turns a `Snapshot` into a compact **situation
+record** and computes the delta between two records. The service owns the ring
+buffer and its persistence (`history.json`, atomic write).
+
+```
+SituationRecord {
+  id, takenAt,
+  application?, project?, file?, url?, workspace?,
+  key,          -- project or file or url or "global"
+}
+```
+
+- Identity key = `project` or `file` or `url`; a situation without any of them
+  (`key = "global"`) is not recorded, so history never becomes an activity log.
+- Re-summoning an identical situation refreshes the head instead of pushing a
+  duplicate. Volatile fields (`title`) are not part of the identity.
+- The ring buffer is newest-first and capped by `history_limit` (1–50, default
+  20, setting). `Clear history` removes `history.json`.
+- **Context Diff** compares the current situation with the previous one sharing
+  the same key and publishes `{ previous, current, changes }` in
+  `contextual/session`. `changes` only names fields the snapshot actually has
+  (`project`, `file`, `url`, `application`, `workspace`); no branch/file-count/
+  commit-count is invented.
+- The view renders the diff and the recent-situation list in Context Mode in the
+  order fixed by `UX-SPEC.md` (fields → Lock/Refresh → Diff → history).
+
 ## 5. Performance Budgets
 
 | Operation                  | Budget          | Strategy                          |
