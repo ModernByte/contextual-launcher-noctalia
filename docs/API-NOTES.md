@@ -175,11 +175,30 @@ command, branch and remote and lists included/excluded data before running.
   `inboxRemove`, `inboxClear`, `inboxRefresh` on the command channel. `Delete`
   and `BackSpace` are valid `capture_keys`; open the panel over IPC with
   `noctalia msg plugin ModernByte/contextual-launcher:service all inboxPanel`.
+- Built-in workflows (`lib/workflow.luau`) are data; the service runs them step by
+  step and publishes `contextual/run` with `mode = workflow` /
+  `workflow-preview`, `steps[]`, `finished`, `cancelled`, `canRetry` and
+  `pendingStep`. The palette only sends `workflow`, `workflowConfirm`,
+  `workflowCancel`, `workflowRetry` on the command channel.
+  IPC shortcuts: `noctalia msg plugin ModernByte/contextual-launcher:service all workflow workflow.review-changes`
+  (also `workflow.capture-review`), then `workflowConfirm` / `workflowCancel` /
+  `workflowRetry`.
+- Workflow candidates carry `kind = "workflow"`; Quick Mode excludes them, so a
+  workflow is only reachable from Command Mode (UX-SPEC "Command Mode").
+- A workflow step output is real command output: `git status` / `git diff` are
+  read-only (`local` risk), so they run immediately; `capture to Inbox` is
+  `modify` and stops for the per-step confirmation.
+- A failed step keeps the run alive so `Retry step` re-runs only that step; the
+  other steps keep their status and output.
 
-## Known limitations (MVP)
+## Known limitations
 
 - No browser URL integration: a browser with no URL on the clipboard gets
   `No project context` and Universal Commands only.
 - No selection API: `selection` is always `unavailable`.
-- Workflows, Inbox, Context Diff, Action Memory and AI handoff are later
-  milestones (see `docs/PRODUCT.md` §13); the MVP does not fake them.
+- Action Memory, intent search, Task Handoff and agent workflows are M3, Action
+  Packs / SDK / integration API are M4 (see `docs/PRODUCT.md` §13); the plugin
+  does not fake them.
+- A workflow step cannot be killed mid-command: `Cancel` stops before the next
+  step and reports the running step as cancelled when its command returns.
+- Built-in workflows are fixed data; the workflow composer is not implemented.

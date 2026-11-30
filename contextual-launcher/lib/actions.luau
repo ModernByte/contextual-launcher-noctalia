@@ -451,4 +451,70 @@ function M.execute(id, snap, done)
   finish(done, { ok = false, lines = { "Action has no implementation: " .. tostring(id) } })
 end
 
+-- Workflow step execution lives here so the UI never runs side effects.
+function M.runWorkflowStep(step, snap, done)
+  local project = Context.available(snap.fields.project)
+    and tostring(snap.fields.project.value) or nil
+
+  if step.kind == "inbox-capture" then
+    M.execute("inbox.capture", snap, done)
+    return
+  end
+
+  if project == nil then
+    finish(done, { ok = false, lines = { "No project in this snapshot" }, message = "No project context" })
+    return
+  end
+
+  if step.kind == "git-status" then
+    noctalia.runAsync({ "git", "-C", project, "status", "--short", "--branch" }, function(res)
+      local lines = Context.splitLines(res.stdout)
+      if res.exitCode ~= 0 then
+        -- Never claim a clean tree when git itself failed.
+        lines = Context.splitLines(res.stderr)
+        if #lines == 0 then lines = { "git status failed" } end
+      elseif #lines == 0 then
+        lines = { "Working tree clean" }
+      end
+      finish(done, { ok = res.exitCode == 0, lines = lines })
+    end, 8000)
+    return
+  end
+
+  if step.kind == "git-diff-stat" then
+    noctalia.runAsync({ "git", "-C", project, "diff", "--stat" }, function(res)
+      local lines = Context.splitLines(res.stdout)
+      if res.exitCode ~= 0 then
+        lines = Context.splitLines(res.stderr)
+        if #lines == 0 then lines = { "git diff failed" } end
+      elseif #lines == 0 then
+        lines = { "No unstaged changes" }
+      end
+      finish(done, { ok = res.exitCode == 0, lines = lines })
+    end, 8000)
+    return
+  end
+
+  if step.kind == "git-diff" then
+    noctalia.runAsync({ "git", "-C", project, "diff" }, function(res)
+      local lines = Context.splitLines(res.stdout)
+      if res.exitCode ~= 0 then
+        lines = Context.splitLines(res.stderr)
+        if #lines == 0 then lines = { "git diff failed" } end
+      elseif #lines == 0 then
+        lines = { "No unstaged changes" }
+      elseif #lines > 60 then
+        local capped = {}
+        for index = 1, 60 do capped[index] = lines[index] end
+        capped[#capped + 1] = "… " .. tostring(#lines - 60) .. " more lines"
+        lines = capped
+      end
+      finish(done, { ok = res.exitCode == 0, lines = lines })
+    end, 12000)
+    return
+  end
+
+  finish(done, { ok = false, lines = {}, message = "Unknown workflow step" })
+end
+
 return M

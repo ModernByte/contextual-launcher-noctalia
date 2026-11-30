@@ -70,7 +70,9 @@ with the M4 integration API).
       URL/file/project, deletes the selected item, clears all and refreshes.
       `contextual/inbox` is service-owned; the panel is a pure reader and
       command writer.
-- [ ] Built-in workflows with per-step status, cancel, retry-step.
+- [x] Built-in workflows with per-step status, cancel, retry-step.
+  Two built-ins: `review-changes` (git status/stat/diff) and `capture-review`
+  (git status → Inbox). Risk-gated confirm, cancel, retry, snapshot-bound run.
 
 ## M3 — memory and agents
 

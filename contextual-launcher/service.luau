@@ -12,6 +12,7 @@ local Score = require("./lib/score.luau")
 local Enrich = require("./lib/enrich.luau")
 local History = require("./lib/history.luau")
 local Inbox = require("./lib/inbox.luau")
+local Workflow = require("./lib/workflow.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -54,6 +55,7 @@ local subId = nil
 local session = nil
 local pendingRun = nil
 local lastUndo = nil
+local workflow = nil
 
 local pins = Store.loadPins()
 local lockedPref = Store.loadLocked()
@@ -404,6 +406,7 @@ summon = function()
   session = { snapshot = snap, status = status, invalidReason = invalidReason }
   pendingRun = nil
   lastUndo = nil
+  workflow = nil
 
   publishSession()
   publishActions()
@@ -424,6 +427,7 @@ dismiss = function()
   session = nil
   pendingRun = nil
   lastUndo = nil
+  workflow = nil
   noctalia.state.set(SESSION, nil)
   noctalia.state.set(ACTIONS, nil)
   publishRun({ mode = "idle" })
@@ -461,6 +465,7 @@ refreshSnapshot = function()
 
   session = { snapshot = snap, status = "loading", invalidReason = nil }
   pendingRun = nil
+  workflow = nil
   publishSession()
   publishActions()
 
@@ -624,6 +629,176 @@ executeAction = function(actionId, snapshotId, forcePreview)
   runNow(def, session.snapshot, runId)
 end
 
+-- Workflow engine -----------------------------------------------------------
+-- Built-in workflows run step by step. A risk-gated step stops for an explicit
+-- confirmation before crossing Modify/External/Critical. Cancel stops before
+-- the next step; retry re-runs only the failed step.
+
+local finalizeWorkflow, runNextWorkflowStep
+
+local function workflowPayload(mode)
+  local steps = {}
+  for _, step in ipairs(workflow.steps) do
+    steps[#steps + 1] = {
+      id = step.id,
+      label = step.label,
+      riskLevel = step.riskLevel,
+      status = step.status,
+      lines = step.lines,
+      error = step.error,
+    }
+  end
+  local current = Workflow.current(workflow)
+  return {
+    mode = mode,
+    runId = workflow.runId,
+    workflowId = workflow.workflowId,
+    title = workflow.title,
+    stepIndex = workflow.stepIndex,
+    stepCount = #workflow.steps,
+    steps = steps,
+    finished = workflow.finished == true,
+    cancelled = workflow.cancelled == true,
+    canRetry = current ~= nil and current.status == "failed",
+    pendingStep = (mode == "workflow-preview" and current ~= nil) and {
+      id = current.id,
+      label = current.label,
+      riskLevel = current.riskLevel,
+    } or nil,
+  }
+end
+
+local function publishWorkflow(mode)
+  publishRun(workflowPayload(mode))
+end
+
+finalizeWorkflow = function(cancelled)
+  if workflow == nil then return end
+  if cancelled then
+    -- Cancel stops before the next step; completed steps are reported as they
+    -- actually finished, never rolled back (UX-SPEC "Workflow run").
+    for _, step in ipairs(workflow.steps) do
+      if step.status == "pending" then step.status = "cancelled" end
+    end
+    workflow.cancelled = true
+  end
+  workflow.finished = true
+  publishWorkflow("workflow")
+  workflow = nil
+end
+
+local function executeWorkflowStep(step)
+  step.status = "running"
+  publishWorkflow("workflow")
+  local runId = workflow.runId
+  Actions.runWorkflowStep(step, workflow.snapshot, function(result)
+    -- A newer workflow (or a dismissed session) owns the state now.
+    if workflow == nil or workflow.runId ~= runId then return end
+    step.lines = result.lines or {}
+    if workflow.cancelled then
+      step.status = "cancelled"
+      finalizeWorkflow(true)
+      return
+    end
+    if result.ok then
+      step.status = "done"
+      workflow.stepIndex = workflow.stepIndex + 1
+      runNextWorkflowStep()
+    else
+      step.status = "failed"
+      step.error = result.message
+      publishWorkflow("workflow")
+    end
+  end)
+end
+
+runNextWorkflowStep = function()
+  if workflow == nil then return end
+  local step = Workflow.current(workflow)
+  if step == nil then
+    finalizeWorkflow(false)
+    return
+  end
+  if Workflow.isRiskGated(step) and not step.confirmed then
+    publishWorkflow("workflow-preview")
+    return
+  end
+  executeWorkflowStep(step)
+end
+
+local function startWorkflow(workflowId, snapshotId)
+  if session == nil then
+    publishRun({
+      mode = "error",
+      title = "Context not ready",
+      lines = { "Reopen the palette and try again." },
+    })
+    return
+  end
+  if snapshotId ~= session.snapshot.id then
+    publishRun({
+      mode = "error",
+      title = "Context changed",
+      lines = { "Refresh and try again." },
+    })
+    return
+  end
+  local def = Workflow.get(workflowId)
+  if def == nil then
+    publishRun({ mode = "error", title = "Unknown workflow", lines = {} })
+    return
+  end
+  for _, name in ipairs(def.requiredContext or {}) do
+    if not Context.available(session.snapshot.fields[name]) then
+      publishRun({
+        mode = "error",
+        title = def.label,
+        lines = { "Missing context: " .. name },
+      })
+      return
+    end
+  end
+
+  workflow = Workflow.newRun(
+    def,
+    session.snapshot.id,
+    "wf-" .. tostring(noctalia.nowMs()) .. "-" .. tostring(nextSeq())
+  )
+  workflow.snapshot = session.snapshot
+  pendingRun = nil
+  runNextWorkflowStep()
+end
+
+local function confirmWorkflowStep(runId)
+  if workflow == nil then return end
+  if runId ~= nil and workflow.runId ~= runId then return end
+  local step = Workflow.current(workflow)
+  if step == nil or not Workflow.isRiskGated(step) then return end
+  step.confirmed = true
+  executeWorkflowStep(step)
+end
+
+local function cancelWorkflow(runId)
+  if workflow == nil then return end
+  if runId ~= nil and workflow.runId ~= runId then return end
+  local step = Workflow.current(workflow)
+  if step ~= nil and step.status == "running" then
+    workflow.cancelled = true
+  else
+    finalizeWorkflow(true)
+  end
+end
+
+local function retryWorkflowStep(runId)
+  if workflow == nil then return end
+  if runId ~= nil and workflow.runId ~= runId then return end
+  local step = Workflow.current(workflow)
+  if step == nil or step.status ~= "failed" then return end
+  step.status = "pending"
+  step.error = nil
+  executeWorkflowStep(step)
+end
+
 confirmRun = function(runId)
   if pendingRun == nil or pendingRun.runId ~= runId then return end
   local pending = pendingRun
@@ -713,6 +888,7 @@ noctalia.state.watch(COMMAND, function(cmd)
   elseif action == "undo" then
     undoRun(cmd.runId)
   elseif action == "clearRun" then
+    workflow = nil
     publishRun({ mode = "idle" })
   elseif action == "pin" then
     togglePin(cmd.actionId)
@@ -730,6 +906,14 @@ noctalia.state.watch(COMMAND, function(cmd)
     inboxRemove(cmd.id)
   elseif action == "inboxClear" then
     inboxClear()
+  elseif action == "workflow" then
+    startWorkflow(cmd.workflowId, cmd.snapshotId)
+  elseif action == "workflowConfirm" then
+    confirmWorkflowStep(cmd.runId)
+  elseif action == "workflowCancel" then
+    cancelWorkflow(cmd.runId)
+  elseif action == "workflowRetry" then
+    retryWorkflowStep(cmd.runId)
   end
 end)
 
@@ -787,6 +971,14 @@ function onIpc(event, payload)
     inboxClear()
   elseif event == "inboxPanel" then
     noctalia.togglePanel("ModernByte/contextual-launcher:inbox")
+  elseif event == "workflow" and payload ~= nil and payload ~= "" and session ~= nil then
+    startWorkflow(payload, session.snapshot.id)
+  elseif event == "workflowConfirm" then
+    confirmWorkflowStep(nil)
+  elseif event == "workflowCancel" then
+    cancelWorkflow(nil)
+  elseif event == "workflowRetry" then
+    retryWorkflowStep(nil)
   elseif event == "execute" and session ~= nil and payload ~= nil and payload ~= "" then
     executeAction(payload, session.snapshot.id)
   end

@@ -4,43 +4,46 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.7.0` |
-| Фаза | M2 |
-| Ветка | `feat/m2d-inbox-panel` |
+| Плагин | `0.8.0` |
+| Фаза | M2 — завершена |
+| Ветка | `feat/m2e-workflows` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
-| Entries | `service`, `panel` (palette), `widget` (indicator) |
+| Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
 
 ## Active work
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M2d: Inbox triage panel, `contextual/inbox`, open/delete/clear | done | `feat/m2d-inbox-panel` |
-| reviewer | isolation (panel never spawns), state ownership, chords | done | `feat/m2d-inbox-panel` |
-| qa | lint + harness + live panel open/delete | done | `feat/m2d-inbox-panel` |
+| implementer | M2e: built-in workflows, workflow engine, step timeline | done | `feat/m2e-workflows` |
+| reviewer | риск на шаг, изоляция UI, honest cancel, retry одного шага | done | `feat/m2e-workflows` |
+| qa | lint + harness (106) + live: success / risk gate / cancel / retry | done | `feat/m2e-workflows` |
 
 ## Implemented
 
 - `contextual-launcher/service.luau` — compositor subscription, live context,
   frozen session snapshot, scoring, action execution, preview/confirm, undo,
   lock persistence, pins, status; `executeAction(..., forcePreview)` for
-  `Ctrl+Enter`.
+  `Ctrl+Enter`; workflow engine (start/confirm/cancel/retry, snapshot-bound).
 - `contextual-launcher/panel.luau` + `lib/view.luau` — one palette with Quick,
   Command and Context modes, preview/result views, `Ctrl+Enter` preview,
-  `Ctrl+P` pin/unpin, keyboard paths.
+  `Ctrl+P` pin/unpin, keyboard paths; workflow step timeline.
 - `contextual-launcher/inbox.luau` — Inbox triage panel: browse, open,
   delete, clear, refresh; pure reader of `contextual/inbox`.
 - `contextual-launcher/widget.luau` — ambient project + confidence indicator;
   click summons the palette, right click refreshes live context.
-- `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing.
+- `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing,
+  app classification and `parseTitle` that rejects version-like tokens.
 - `lib/compositor.luau` — niri + Hyprland event reducer.
 - `lib/enrich.luau` — terminal cwd, editor cwd fallback, git root, project-name
   and file resolution; one shared `resolveFromCwd` path.
-- `lib/context.luau` — app classification (incl. Wayland reverse-DNS ids) and
-  `parseTitle` that rejects version-like tokens and handles multi-part titles.
 - `lib/actions.luau` — Action Registry, risk levels, previews, execution,
-  `needsPreview(def, forcePreview)` risk policy.
-- `lib/score.luau` — ranking, Quick cap, pinned shortcuts.
+  `needsPreview(def, forcePreview)`, and `runWorkflowStep` (git status / diff
+  stat / diff / inbox capture).
+- `lib/workflow.luau` — built-in workflow definitions (data), run creation,
+  current step, per-step risk gating.
+- `lib/score.luau` — ranking, Quick cap (actions only), pinned shortcuts,
+  workflow candidates for Command Mode.
 - `lib/search.luau` — alias + fuzzy filtering.
 - `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
   situation history (`history.json`).
@@ -49,11 +52,10 @@
 - `lib/inbox.luau` — capture items, label, ring buffer and removal (pure);
   `inbox.capture` is a `modify` action with preview and undo.
 - Context Mode: diff block, recent situation list with click-to-restore and
-  `Clear history`, `Capture to Inbox`; restored sessions show a badge and are
-  validated like a lock.
+  `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 35 pure-logic checks.
+- `tests/logic_test.lua` — 106 pure-logic checks.
 
 ## Decisions
 
@@ -76,12 +78,19 @@
   and inbox panel only read them and write intents to `contextual/command`.
 - The inbox panel never spawns or opens files itself; the service owns
   `xdg-open` / `noctalia.openPath`.
+- Workflow definitions are data (`lib/workflow.luau`); the service owns
+  execution, progress and cancellation, the palette only renders `contextual/run`.
+- A workflow is risk-gated **per step** on the first crossing of Modify /
+  External / Critical (UX-SPEC "Workflow run"), not once per run.
+- `Cancel` stops before the next step and reports finished steps honestly; a
+  running command is not killed, so its step is marked cancelled on return.
+- A failed step keeps the run alive so `Retry step` re-runs only that step.
+- Workflows are Command Mode candidates only; Quick Mode stays ≤ 5 actions.
+- Pins address action definitions, so `Ctrl+P` is ignored on a workflow row.
 - `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
   so no extra section is added.
-- `Alt+Enter` (alternate action) is blocked on a contract:
-  `DATA-CONTRACTS.md` has no alternate-action field. Do not invent one.
 - Context Diff is M2 per the shared `PRODUCT.md` §13, not M1.
 - URL context comes only from the clipboard until a browser integration exists;
   it is marked `inferred`.
@@ -95,8 +104,8 @@
 - Live enable: 3 entries loaded, service started, niri stream connected.
 - Live keyboard (wtype, real Wayland input): `Down`, `Return` and `ctrl+Return`
   reach `onKey` while the search field is focused; `onSubmit` does not fire.
-- Live pin: `Ctrl+P` on the first Quick row persisted
-  `{"terminal.open": 1}` to `pins.json`.
+- Live pin: `Ctrl+P` on the first Quick row persisted `{"terminal.open": 1}` to
+  `pins.json`.
 - Live smoke: panel opens, switches to Context Mode and closes with **0 ui-tree
   warnings**.
 - Hot reload of entries and loaded `lib/*.luau` applies cleanly.
@@ -107,24 +116,35 @@
   fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
   previous lookup and diff, restore snapshot (secrets stripped), find, inbox
   shape/ring/remove/find, inbox execute + undo, editor cwd fallback, Wayland
-  VS Code id — **89/89 pass**.
+  VS Code id, workflow definitions/risk/current/candidates, Quick excludes
+  workflows — **106/106 pass**.
 - Live Inbox triage: opened `:inbox` over service IPC, `Delete` removed the
   selected item from `inbox.json`, 0 ui-tree warnings; the panel never logs a
   process/open call.
 - Live Timeline: recorded A then B, restored A over service IPC, then
   `Capture to Inbox` wrote `url = timeline-A`; **0 ui-tree warnings**.
-- Live editor: VS Code (`com.microsoft.VSCode`, folder window, title without a
-  path) → `Capture to Inbox` wrote `application = "VS Code"` and
-  `project = /home/.../contextual-launcher/noctalia` via the cwd fallback, with
-  0 ui-tree warnings. VS Code was closed and focus restored afterwards.
+- Live editor: VS Code folder window → `Capture to Inbox` wrote
+  `application = "VS Code"` and `project = …/noctalia` via the cwd fallback.
 - Live history: a summoned URL situation was written to `history.json`; the
   Context Mode History section rendered with **0 ui-tree warnings**;
   `clearHistory` over service IPC removed the file.
-- Live render: Context Mode with the `Capture to Inbox` affordance renders with
-  **0 ui-tree warnings**.
-- Live capture: `inbox.capture` (Modify) preview → Enter → `inbox.json` written;
-  the item now includes `application = "Google Chrome"` after the focus-loss
-  fix.
+- Live workflow (success): `workflow.review-changes` in a real repo over IPC →
+  `3/3`, all steps `done`, last step output rendered with the `… N more lines`
+  cap, `Workflow finished.`, `Back`; **0 ui-tree warnings**.
+- Live workflow (risk gate): `workflow.capture-review` stopped at `1/2` with
+  `Modify step — review before running` and `Run step` / `Cancel`; the Inbox
+  file stayed empty until `workflowConfirm`, then the item appeared.
+- Live workflow (cancel): `workflowCancel` at the gated step → `1/2`, completed
+  step kept as `done`, pending step `cancelled`, `Workflow cancelled. Completed
+  steps above already ran.`
+- Live workflow (retry): the project directory was renamed so `git status`
+  failed → `0/3` with git's own error and `Retry step`; after restoring the
+  directory, `workflowRetry` re-ran only that step and the run finished `3/3`.
+- Live workflow (no context): a snapshot without `project` → `Missing context:
+  project` on the run view, `Back` offered, **0 ui-tree warnings**.
+- Live keyboard chords in the workflow view were exercised through IPC
+  (`workflowConfirm` / `workflowCancel` / `workflowRetry`); the panel binds the
+  same commands to `Enter` / `Tab`.
 
 ## Reviewer findings
 
@@ -150,15 +170,29 @@ Fixed in 0.1.x:
 - **Spec drift**: `ROADMAP.md` moved Context Diff to M2 and does not silently
   re-scope `Alt+Enter` / browser integration.
 
-Corrected assumption (0.2.0): an earlier pass believed a focused input owned
-Enter and routed activation only through `onSubmit`. Live `wtype` testing shows
-declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
-`onSubmit` stays as a defensive fallback.
+Fixed in 0.8.0:
+
+- **Chord fall-through** (`panel.luau`): `workflow` was not in the early-return
+  list, so `Return`/`Down` could activate a candidate behind the step timeline.
+- **Stale finalizer** (`service.luau`): `finalizeWorkflow` marked pending steps
+  `done`; only a cancel may mark them, and it marks them `cancelled`. The run
+  now carries `finished` / `cancelled` so the view stops offering `Cancel`.
+- **Late callback** (`service.luau`): a step callback now checks the `runId`, so
+  a new run cannot be mutated by an old command's completion.
+- **Quick pollution** (`lib/score.luau`): workflow candidates could take a Quick
+  slot; Quick is actions only, workflows are Command Mode results.
+- **Pin leak** (`panel.luau`): `Ctrl+P` on a workflow wrote an id that pin
+  resolution could never satisfy.
+- **Dishonest git error** (`lib/actions.luau`): a failed `git` step showed
+  `Working tree clean` before git's error; stderr is now the only output.
+- **Critical step** (`panel.luau`): `Enter` no longer confirms a `critical`
+  workflow step (primary button only), matching the action rule.
 
 ## Next
 
-1. Merge this PR, tag `v0.7.0`, sync `STATE.md`.
-2. M2 remains: built-in workflow runs (per-step status / cancel / retry-step).
+1. Merge this PR, tag `v0.8.0`, sync `STATE.md`.
+2. M3 starts with Action Memory (local, resettable) — preview/risk levels are
+   complete, so the M3 guardrail is satisfied.
 3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
 4. `Alt+Enter` only when a contract exists.

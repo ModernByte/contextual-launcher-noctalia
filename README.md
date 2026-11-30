@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.7.0 (M2)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.8.0 (M2)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -16,8 +16,9 @@ contextual-launcher-noctalia/      # this repository
 │   ├── plugin.toml
 │   ├── service.luau               # compositor, context, registry, execution
 │   ├── panel.luau                 # the one palette
+│   ├── inbox.luau                 # Inbox triage panel (pure reader)
 │   ├── widget.luau                # ambient indicator (summons only)
-│   ├── lib/                       # context, compositor, actions, score, view, store
+│   ├── lib/                       # context, compositor, actions, workflow, score, view, store
 │   └── translations/
 ├── docs/                          # normative spec + platform docs + API notes
 ├── .agents/skills/                # agent skills
@@ -25,12 +26,14 @@ contextual-launcher-noctalia/      # this repository
 └── CHANGELOG.md · VERSIONING.md
 ```
 
-## MVP status
+## Plugin status
 
-The `0.1.0` plugin implements the MVP from [docs/PRODUCT.md](docs/PRODUCT.md) §13 on
+`0.8.0` implements the MVP plus M1 and M2 from [docs/PRODUCT.md](docs/PRODUCT.md) §13 on
 Noctalia: one panel with Quick / Command / Context, a frozen snapshot, ranked
 actions, alias + fuzzy search, pinned shortcuts, preview + risk for `git.push`,
-lock/unlock, and unavailable/degraded fallback. Verified host facts and known
+lock/unlock, unavailable/degraded fallback, Context Diff, situation history with
+Timeline jump-back, Inbox capture and a triage panel, and built-in workflows with
+per-step status, cancel and retry-step. Verified host facts and known
 limitations are in [docs/API-NOTES.md](docs/API-NOTES.md).
 
 > Sections 4–10 below describe the platform design intent. Where they name
