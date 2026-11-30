@@ -65,6 +65,7 @@ local Actions = require("./lib/actions.luau")
 local Score = require("./lib/score.luau")
 local Search = require("./lib/search.luau")
 local History = require("./lib/history.luau")
+local Inbox = require("./lib/inbox.luau")
 
 -- --- assertions ------------------------------------------------------------
 local pass, fail = 0, 0
@@ -112,6 +113,7 @@ eq("header: empty", Context.header({ fields = Context.emptyFields() }).text, "No
 local state = Compositor.newState()
 Compositor.handle(state, "niri", "WorkspacesChanged", { workspaces = {
   { id = 1, idx = 1, name = "web", output = "DP-1", is_active = true, is_focused = true },
+  { id = 2, idx = 2, name = "empty", output = "DP-1", is_active = false, is_focused = false },
 } })
 Compositor.handle(state, "niri", "WindowsChanged", { windows = {
   { id = 10, title = "t", app_id = "code", pid = 42, is_focused = true },
@@ -119,7 +121,11 @@ Compositor.handle(state, "niri", "WindowsChanged", { windows = {
 eq("niri: focused window", Compositor.focusedWindow(state).app_id, "code")
 eq("niri: focused workspace", Compositor.focusedWorkspace(state).name, "web")
 Compositor.handle(state, "niri", "WindowFocusChanged", { id = nil })
-eq("niri: focus lost", Compositor.focusedWindow(state), nil)
+-- The overlay takes keyboard focus; niri reports id=nil and the app must survive.
+eq("niri: focus loss retains app", Compositor.focusedWindow(state).app_id, "code")
+-- Switching to an empty workspace is a real loss, not the overlay.
+Compositor.handle(state, "niri", "WorkspaceActivated", { id = 2, focused = true })
+eq("niri: empty workspace clears", Compositor.focusedWindow(state), nil)
 Compositor.handle(state, "niri", "WindowFocusChanged", { id = 10 })
 eq("niri: focus regained", Compositor.focusedWindow(state).pid, 42)
 Compositor.reset(state)
@@ -205,6 +211,51 @@ for i = 1, 5 do
 end
 eq("history: ring limit", #capped, 3)
 eq("history: newest first", capped[1].id, "r5")
+
+-- inbox capture
+local inboxItem = Inbox.item(snapshot)
+eq("inbox: kind", inboxItem.kind, "capture")
+eq("inbox: project", inboxItem.project, "/home/me/src/ModernByte")
+eq("inbox: label", Inbox.label(inboxItem), "ModernByte / AuthService.cs")
+eq("inbox: no clipboard", inboxItem.clipboardText, nil)
+eq("inbox: no selection", inboxItem.selection, nil)
+
+local inboxList = Inbox.push({}, inboxItem, 2)
+eq("inbox: push head", inboxList[1].id, inboxItem.id)
+local secondItem = { id = "inbox-2", takenAt = 2, project = "/p2" }
+inboxList = Inbox.push(inboxList, secondItem, 2)
+eq("inbox: newest first", inboxList[1].id, "inbox-2")
+eq("inbox: ring limit", #inboxList, 2)
+local afterRemove = Inbox.remove(inboxList, "inbox-2")
+eq("inbox: remove length", #afterRemove, 1)
+eq("inbox: removed id gone", afterRemove[1].id, inboxItem.id)
+
+local captureDef = Actions.get("inbox.capture")
+eq("inbox: modify risk", captureDef.riskLevel, "modify")
+eq("inbox: always previews", Actions.needsPreview(captureDef, false), true)
+local capturePreview = Actions.preview(captureDef, snapshot)
+eq("inbox: undo supported", capturePreview.supportsUndo, true)
+local excludesClipboard = false
+for _, name in ipairs(capturePreview.excluded or {}) do
+  if name == "clipboard text" then excludesClipboard = true end
+end
+check("inbox: preview excludes clipboard", excludesClipboard, excludesClipboard)
+
+-- inbox capture execution + undo through the service action path, with an
+-- in-memory store so the host filesystem is not touched.
+local Store = require("./store.luau")
+local inboxMemory = {}
+Store.loadInbox = function() return inboxMemory end
+Store.saveInbox = function(list) inboxMemory = list; return true end
+
+local captureResult = nil
+Actions.execute("inbox.capture", snapshot, function(result) captureResult = result end)
+eq("inbox exec: ok", captureResult and captureResult.ok, true)
+eq("inbox exec: one item", #inboxMemory, 1)
+eq("inbox exec: project stored", inboxMemory[1].project, "/home/me/src/ModernByte")
+eq("inbox exec: undo closure", type(captureResult.undo), "function")
+captureResult.undo()
+eq("inbox undo: emptied", #inboxMemory, 0)
 
 -- search: alias and fuzzy
 local byAlias = Search.filter(candidates, "push")

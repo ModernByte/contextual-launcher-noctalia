@@ -5,6 +5,8 @@
 -- Risk levels and preview rules follow docs/PRODUCT.md and docs/DATA-CONTRACTS.md.
 
 local Context = require("./context.luau")
+local Store = require("./store.luau")
+local Inbox = require("./inbox.luau")
 
 local M = {}
 
@@ -171,6 +173,20 @@ M.defs = {
     priority = 20,
   },
   {
+    id = "inbox.capture",
+    label = "Capture to Inbox",
+    description = "Save this situation to the local Inbox",
+    icon = "inbox",
+    category = "inbox",
+    aliases = { "inbox", "capture", "save", "note" },
+    riskLevel = "modify",
+    requiredContext = {},
+    supportsPreview = true,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 30,
+  },
+  {
     id = "context.refresh",
     label = "Refresh context",
     description = "Take a new snapshot of the current situation",
@@ -255,6 +271,19 @@ function M.preview(def, snap)
     }
     included = { "project path", "current branch", "commit history" }
     excluded = { "environment variables", "credentials", "other open files" }
+  elseif def.id == "inbox.capture" then
+    local f = snap.fields
+    local function v(name)
+      return Context.available(f[name]) and tostring(f[name].value) or "—"
+    end
+    lines = {
+      "Application  " .. v("application"),
+      "Project      " .. v("project"),
+      "File         " .. v("file"),
+      "URL          " .. v("url"),
+    }
+    included = { "application", "project", "file", "url", "workspace", "timestamp" }
+    excluded = { "clipboard text", "selection", "environment variables", "credentials" }
   else
     lines = { def.description or def.label }
   end
@@ -398,6 +427,24 @@ function M.execute(id, snap, done)
   if id == "terminal.open" then
     local launched = noctalia.runInTerminal("exec ${SHELL:-bash}")
     finish(done, { ok = launched == true, lines = { "Opened terminal" } })
+    return
+  end
+
+  if id == "inbox.capture" then
+    local limit = 50
+    if noctalia.getConfig then
+      limit = math.max(1, math.min(200, noctalia.getConfig("inbox_limit") or 50))
+    end
+    local item = Inbox.item(snap)
+    local inbox = Inbox.push(Store.loadInbox(), item, limit)
+    local saved = Store.saveInbox(inbox)
+    finish(done, {
+      ok = saved == true,
+      lines = { "Captured to Inbox", Inbox.label(item) },
+      undo = function()
+        Store.saveInbox(Inbox.remove(Store.loadInbox(), item.id))
+      end,
+    })
     return
   end
 

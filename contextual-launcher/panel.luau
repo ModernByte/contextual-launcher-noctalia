@@ -97,6 +97,14 @@ local function rerender()
     onClearRun = function() send("clearRun") end,
     onUndo = function(runId) send("undo", { runId = runId }) end,
     onClearHistory = function() send("clearHistory") end,
+    onCaptureInbox = function()
+      if session then
+        send("execute", {
+          actionId = "inbox.capture",
+          snapshotId = session.snapshotId,
+        })
+      end
+    end,
   }))
 end
 

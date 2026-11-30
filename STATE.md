@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.3.0` |
+| Плагин | `0.4.0` |
 | Фаза | M2 |
-| Ветка | `feat/m2a-context-diff` |
+| Ветка | `feat/m2b-inbox` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M2a: Context Diff + situation history ring buffer/display/clear | done | `feat/m2a-context-diff` |
-| reviewer | spec-order / privacy / persistence review | done | `feat/m2a-context-diff` |
-| qa | lint + harness + live history/clear | done | `feat/m2a-context-diff` |
+| implementer | M2b: Inbox capture (action, preview, undo, storage, Context Mode affordance) | done | `feat/m2b-inbox` |
+| reviewer | privacy (no clipboard/selection), risk/preview, storage review | done | `feat/m2b-inbox` |
+| qa | lint + harness (incl. execute/undo) + live render | done | `feat/m2b-inbox` |
 
 ## Implemented
 
@@ -41,8 +41,10 @@
   situation history (`history.json`).
 - `lib/history.luau` — compact situation records, identity key, dedupe, ring
   buffer, previous lookup and Context Diff (pure).
-- Context Mode: diff block (Previous / Current / changed fields) and recent
-  situation list with `Clear history`.
+- `lib/inbox.luau` — capture items, label, ring buffer and removal (pure);
+  `inbox.capture` is a `modify` action with preview and undo.
+- Context Mode: diff block (Previous / Current / changed fields), recent
+  situation list with `Clear history`, and `Capture to Inbox` (UX-SPEC §6).
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
 - `tests/logic_test.lua` — 35 pure-logic checks.
@@ -58,6 +60,8 @@
   duplicate; volatile `title` is not part of the identity.
 - Context Diff only reports fields the snapshot actually has; it never invents
   branch names, file counts or commit counts.
+- Inbox items store only declared fields; `clipboardText` and `selection` are
+  never persisted, so capture cannot leak a clipboard secret.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
   so no extra section is added.
@@ -86,10 +90,16 @@
   normalization, niri reducer, candidates, Quick cap, pin stability, header
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
   fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
-  previous lookup and diff — **48/48 pass**.
+  previous lookup and diff, inbox shape/ring/remove, inbox execute + undo —
+  **67/67 pass**.
 - Live history: a summoned URL situation was written to `history.json`; the
   Context Mode History section rendered with **0 ui-tree warnings**;
   `clearHistory` over service IPC removed the file.
+- Live render: Context Mode with the `Capture to Inbox` affordance renders with
+  **0 ui-tree warnings**.
+- Live capture: `inbox.capture` (Modify) preview → Enter → `inbox.json` written;
+  the item now includes `application = "Google Chrome"` after the focus-loss
+  fix.
 
 ## Reviewer findings
 
@@ -108,6 +118,10 @@ Fixed in 0.1.x:
 - **Doc drift**: `docs/PRODUCT-MAPPING.md`, the `noctalia-plugin` skill and
   `README.md` now name the real channels (`contextual/session`,
   `contextual/command`) and the real entry set.
+- **Focus loss at summon** (`lib/compositor.luau`, 0.4.0): `keyboard_focus =
+  "exclusive"` makes niri emit `WindowFocusChanged { id = nil }` when the panel
+  opens, so the snapshot lost `application`. The reducer retains the last real
+  window across a transient loss and clears it on close/empty workspace.
 - **Spec drift**: `ROADMAP.md` moved Context Diff to M2 and does not silently
   re-scope `Alt+Enter` / browser integration.
 
@@ -118,10 +132,9 @@ declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
 
 ## Next
 
-1. Merge this PR, tag `v0.3.0`, sync `STATE.md`.
-2. M2: Timeline jump-back (full snapshots in history), Inbox capture
-   (`Capture to Inbox` as Modify with preview), built-in workflow runs
-   (per-step status / cancel / retry-step).
+1. Merge this PR, tag `v0.4.0`, sync `STATE.md`.
+2. M2: Inbox triage UI, Timeline jump-back (full snapshots in history),
+   built-in workflow runs (per-step status / cancel / retry-step).
 3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
 4. M1 leftovers: `Alt+Enter` when a contract exists; better file extraction

@@ -13,6 +13,8 @@ function M.newState()
     windows = {},
     focusedWorkspaceId = nil,
     focusedWindowId = nil,
+    lastFocusedWindowId = nil,
+    focusLost = false,
     focusedOutput = nil,
     hypr = { windows = {}, focused = nil, workspace = nil, monitor = nil },
     version = 0,
@@ -24,6 +26,8 @@ function M.reset(state)
   state.windows = {}
   state.focusedWorkspaceId = nil
   state.focusedWindowId = nil
+  state.lastFocusedWindowId = nil
+  state.focusLost = false
   state.focusedOutput = nil
   state.hypr = { windows = {}, focused = nil, workspace = nil, monitor = nil }
   state.version = state.version + 1
@@ -63,6 +67,14 @@ local function niriHandle(state, event, data)
       state.windows[win.id] = win
       if win.is_focused then state.focusedWindowId = win.id end
     end
+    if state.focusedWindowId ~= nil then
+      state.lastFocusedWindowId = state.focusedWindowId
+      state.focusLost = false
+    else
+      -- A full snapshot taken while the overlay holds keyboard focus may have
+      -- no focused window; keep the retained one for the same reason as below.
+      state.focusLost = true
+    end
     return true
   end
 
@@ -75,6 +87,15 @@ local function niriHandle(state, event, data)
     for _, win in pairs(state.windows) do
       win.is_focused = (win.id == id)
     end
+    if id ~= nil then
+      state.lastFocusedWindowId = id
+      state.focusLost = false
+    else
+      -- niri reports `WindowFocusChanged { id = nil }` when a layer-shell
+      -- surface (our panel) takes keyboard focus. Remember the last real
+      -- window so the snapshot taken as the overlay opens still knows the app.
+      state.focusLost = true
+    end
     return true
   end
 
@@ -82,7 +103,11 @@ local function niriHandle(state, event, data)
     local win = data and data.window
     if win and win.id ~= nil then
       state.windows[win.id] = win
-      if win.is_focused then state.focusedWindowId = win.id end
+      if win.is_focused then
+        state.focusedWindowId = win.id
+        state.lastFocusedWindowId = win.id
+        state.focusLost = false
+      end
       return true
     end
     return false
@@ -93,6 +118,7 @@ local function niriHandle(state, event, data)
     if id ~= nil then
       state.windows[id] = nil
       if state.focusedWindowId == id then state.focusedWindowId = nil end
+      if state.lastFocusedWindowId == id then state.lastFocusedWindowId = nil end
       return true
     end
     return false
@@ -113,6 +139,17 @@ local function niriHandle(state, event, data)
           state.focusedOutput = ws.output
           for _, other in pairs(state.workspaces) do
             other.is_focused = (other.id == id)
+          end
+          if ws.active_window_id ~= nil then
+            state.focusedWindowId = ws.active_window_id
+            state.lastFocusedWindowId = ws.active_window_id
+            state.focusLost = false
+          else
+            -- An empty workspace is a real loss of context, unlike the overlay
+            -- stealing focus: do not retain the previous app here.
+            state.focusedWindowId = nil
+            state.lastFocusedWindowId = nil
+            state.focusLost = true
           end
         end
       end
@@ -253,6 +290,12 @@ end
 function M.focusedWindow(state)
   local win = state.windows[state.focusedWindowId]
   if win then return win end
+  -- Transient focus loss (the overlay took keyboard focus): keep the last real
+  -- window so summon still sees the application the user was in.
+  if state.focusLost and state.lastFocusedWindowId ~= nil then
+    win = state.windows[state.lastFocusedWindowId]
+    if win then return win end
+  end
   for _, candidate in pairs(state.windows) do
     if candidate.is_focused then return candidate end
   end

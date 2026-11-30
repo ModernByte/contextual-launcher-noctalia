@@ -79,6 +79,16 @@ delivers `name>>data` strings (`activewindow`, `openwindow`, `workspace`,
 `focusedmon`, ...). Other compositors return `nil`; the service publishes
 `status = degraded` and keeps Universal Commands.
 
+**Opening the panel changes niri's focus.** A panel with
+`keyboard_focus = "exclusive"` takes keyboard focus, and niri reports that as
+`WindowFocusChanged { id = nil }` roughly 14 ms after the panel opens — i.e.
+*before* the panel's `onOpen` sends `summon`. The reducer therefore keeps the
+last real focused window (`lastFocusedWindowId` / `focusLost`) and returns it
+while focus is transiently lost. It is cleared on `WindowClosed` and on
+`WorkspaceActivated` to an empty workspace, where the loss is real. Without
+this, every snapshot taken from a panel had `application = unavailable` even
+though a window was focused.
+
 ## Context fields — what is actually available
 
 | Field | Source | Confidence | Notes |
@@ -141,6 +151,9 @@ command, branch and remote and lists included/excluded data before running.
   label history rows; the view stays a pure reader.
 - `history_limit` is a declared int setting (1–50, default 20) and limits the
   persisted ring buffer.
+- Inbox capture writes `inbox.json` (atomic) under the plugin data dir;
+  `inbox_limit` (1–200, default 50) caps it. An item never includes
+  `clipboardText` or `selection`; Undo removes the item the action wrote.
 
 ## Known limitations (MVP)
 
