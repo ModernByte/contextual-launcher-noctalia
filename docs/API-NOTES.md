@@ -195,15 +195,29 @@ command, branch and remote and lists included/excluded data before running.
   actions. It adds at most `+8` to a candidate score, so a pin (`+1000`) can
   never be displaced. `memory.reset` removes the file in one action; it is
   search-only and never appears in Quick.
+- Intent search (`lib/intent.luau`) runs in the palette, not the service: it
+  maps a phrase to an optional `{ [actionId] = boost }` map that
+  `lib/search.luau` applies. A phrase (`2500`) never beats an exact alias
+  (`4000`), ambiguous input boosts nothing, and the boost only applies to
+  candidates the snapshot already produced. Nothing executes from a phrase.
+- Task Handoff (`agent.explain`, `agent.send`) is `external`, so the preview is
+  mandatory. `Actions.handoff` builds `Intent / Snapshot / Selection /
+  Constraints / Expected result` from declared fields that exist; the action
+  copies that exact payload (`noctalia.copyToClipboard`) and Undo restores the
+  previous clipboard. `agent_configured` (default `false`) drives
+  `agentConfigured` in `contextual/session`; the panel hides `agent` rows until
+  it is on. IPC: `noctalia msg plugin ModernByte/contextual-launcher:service all execute agent.explain`.
 
 ## Known limitations
 
 - No browser URL integration: a browser with no URL on the clipboard gets
   `No project context` and Universal Commands only.
-- No selection API: `selection` is always `unavailable`.
-- Action Memory, intent search, Task Handoff and agent workflows are M3, Action
-  Packs / SDK / integration API are M4 (see `docs/PRODUCT.md` §13); the plugin
-  does not fake them.
+- No selection API: `selection` is always `unavailable`; the handoff adds a
+  `Selection` section only if a future host provides it, and `agent.send`
+  requires `file` instead of `selection`.
+- Provider integration is M4: a handoff is copied, never sent over the network,
+  and the result says so. Action Packs / SDK / integration API are M4 too (see
+  `docs/PRODUCT.md` §13); the plugin does not fake them.
 - A workflow step cannot be killed mid-command: `Cancel` stops before the next
   step and reports the running step as cancelled when its command returns.
 - Built-in workflows are fixed data; the workflow composer is not implemented.

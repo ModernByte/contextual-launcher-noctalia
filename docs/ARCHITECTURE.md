@@ -213,6 +213,38 @@ ActionMemory {
 - Recording happens in the service after a run reports success, and skips
   `context.*` / `memory.*`.
 
+### Intent search (M3)
+
+`lib/intent.luau` is pure and lives on the UI side, because search is a view
+concern: the service owns execution, the palette owns filtering.
+
+- An intent is a set of tokens plus a target (`workflow.review-changes`,
+  `git.status`, …). Every token must be present; word order is free.
+- `Intent.resolve` returns a target only when exactly one target matches;
+  ambiguous or partial input returns `nil` and the list keeps the plain
+  alias/fuzzy ranking.
+- `Search.filter(cands, query, intent)` applies the intent boost only to a
+  candidate that already exists for the snapshot, so a phrase can never
+  resurrect an unavailable action or run anything by itself.
+- The phrase boost (`2500`) sits below an exact alias match (`4000`) and above
+  fuzzy noise, so the user's own words still win.
+
+### Task Handoff (M3)
+
+`lib/actions.luau` owns the payload; the service only executes.
+
+- `Actions.handoff(def, snap)` returns the text and the list of fields that were
+  actually present. The payload follows `PRODUCT.md` §9: `Intent`, `Snapshot`,
+  optional `Selection`, `Constraints`, `Expected result`.
+- `Actions.preview` returns that text as preview lines plus `included` /
+  `excluded`, so the mandatory `external` preview shows the exact bytes.
+- Execution copies the payload with `noctalia.copyToClipboard` and returns an
+  undo closure that restores the previous clipboard. There is no network call:
+  provider integration is M4 and is not faked.
+- `agent_configured` (setting, default `false`) is published as
+  `agentConfigured` in `contextual/session`; the palette drops `agent` rows
+  while it is off, so unconfigured agent actions never render as broken rows.
+
 
 ## 5. Performance Budgets
 

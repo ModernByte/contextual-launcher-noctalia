@@ -80,9 +80,16 @@ with the M4 integration API).
   `lib/memory.luau` + `memory.json`: scoped bonus capped at +8, pins untouched,
   `Reset action memory` clears it in one action; the reason line marks a
   remembered row.
-- [ ] Intent search (weak match shows candidates; never auto-runs).
-- [ ] Task Handoff: External preview with included/excluded fields.
-- [ ] Agent rows hidden when no agent is configured.
+- [x] Intent search (weak match shows candidates; never auto-runs).
+  `lib/intent.luau`: a phrase promotes the matching workflow, word order is
+  free, ambiguous input boosts nothing; an intent only reorders Command Mode.
+- [x] Task Handoff: External preview with included/excluded fields.
+  `agent.explain` / `agent.send` build the structured handoff (Intent,
+  Snapshot, Selection, Constraints, Expected result) and copy exactly that
+  payload; Undo restores the previous clipboard.
+- [x] Agent rows hidden when no agent is configured.
+  `agent_configured` setting → `agentConfigured` in the session state; the
+  panel filters agent rows out of Quick and Command until it is on.
 
 ## M4 — packs and integrations
 

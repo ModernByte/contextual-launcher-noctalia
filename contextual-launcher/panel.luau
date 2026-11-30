@@ -6,6 +6,7 @@
 
 local Search = require("./lib/search.luau")
 local Intent = require("./lib/intent.luau")
+local Actions = require("./lib/actions.luau")
 local View = require("./lib/view.luau")
 
 local SESSION = "contextual/session"
@@ -44,17 +45,32 @@ local function visible()
   if run.mode ~= "idle" then return {} end
   if mode == "context" then return {} end
 
+  local base
   if mode == "command" then
-    local base = actions.all or {}
+    base = actions.all or {}
     if query ~= "" then
       -- Intent search (M3): a phrase can promote a workflow/action, but it only
       -- reorders the list - the user still presses Enter.
-      return Search.filter(base, query, Intent.boostFor(query, base))
+      base = Search.filter(base, query, Intent.boostFor(query, base))
     end
-    return base
+  else
+    base = actions.quick or {}
   end
 
-  return actions.quick or {}
+  -- Hide agent actions when no agent is configured (PRODUCT.md §9,
+  -- UX-SPEC: agent rows hidden when no agent is configured).
+  if session and session.agentConfigured ~= true then
+    local filtered = {}
+    for _, c in ipairs(base) do
+      local def = Actions.get(c.actionId)
+      if not (def and def.category == "agent") then
+        filtered[#filtered + 1] = c
+      end
+    end
+    base = filtered
+  end
+
+  return base
 end
 
 local function clampSelected()

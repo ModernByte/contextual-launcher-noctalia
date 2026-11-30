@@ -242,7 +242,71 @@ M.defs = {
     cancellable = false,
     priority = 2,
   },
+  {
+    id = "agent.explain",
+    label = "Prepare handoff: explain",
+    description = "Preview and copy a Task Handoff (intent: explain) for your agent",
+    icon = "arrow-up-right",
+    category = "agent",
+    aliases = { "explain", "agent explain", "ask agent", "handoff explain" },
+    riskLevel = "external",
+    requiredContext = { "project" },
+    supportsPreview = true,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 40,
+    app = "editor",
+  },
+  {
+    id = "agent.send",
+    label = "Prepare handoff: review",
+    description = "Preview and copy a Task Handoff (intent: review) for your agent",
+    icon = "send",
+    category = "agent",
+    aliases = { "send", "send to agent", "handoff review", "review file" },
+    riskLevel = "external",
+    requiredContext = { "file" },
+    supportsPreview = true,
+    supportsUndo = true,
+    cancellable = false,
+    priority = 38,
+    app = "editor",
+  },
 }
+
+-- Task Handoff (PRODUCT.md §9): a structured payload, never a raw dump.
+-- Only declared snapshot fields that actually exist are included; credentials,
+-- environment variables and unrelated buffers are excluded by default.
+M.HANDOFF_EXCLUDED = {
+  "clipboard text",
+  "environment variables",
+  "credentials",
+  "other open files",
+}
+
+local HANDOFF_FIELDS = { "application", "title", "project", "file", "url", "workspace" }
+
+function M.handoff(def, snap)
+  local f = (snap and snap.fields) or {}
+  local intent = def.id == "agent.explain" and "explain" or "review"
+  local out = { "Task Handoff", "Intent: " .. intent, "Snapshot:" }
+  local included = {}
+  for _, name in ipairs(HANDOFF_FIELDS) do
+    if Context.available(f[name]) then
+      out[#out + 1] = "  " .. name .. ": " .. tostring(f[name].value)
+      included[#included + 1] = name
+    end
+  end
+  if #included == 0 then out[#out + 1] = "  (no declared fields available)" end
+  if Context.available(f.selection) then
+    out[#out + 1] = "Selection:"
+    out[#out + 1] = tostring(f.selection.value)
+    included[#included + 1] = "selection"
+  end
+  out[#out + 1] = "Constraints: " .. table.concat(M.HANDOFF_EXCLUDED, ", ") .. " excluded"
+  out[#out + 1] = "Expected result: " .. (intent == "explain" and "explain" or "review")
+  return table.concat(out, "\n"), included
+end
 
 M.byId = {}
 for _, def in ipairs(M.defs) do
@@ -265,6 +329,12 @@ function M.reason(def, snap)
     if Context.available(f.project) then
       return "Detected project: " .. tostring(Context.basename(f.project.value))
     end
+  end
+  if def.category == "agent" then
+    if Context.available(f.project) then
+      return "Task Handoff for " .. tostring(Context.basename(f.project.value))
+    end
+    return "Task Handoff"
   end
   return "Universal command"
 end
@@ -298,6 +368,11 @@ function M.preview(def, snap)
     }
     included = { "application", "project", "file", "url", "workspace", "timestamp" }
     excluded = { "clipboard text", "selection", "environment variables", "credentials" }
+  elseif def.id == "agent.explain" or def.id == "agent.send" then
+    local text, includedFields = M.handoff(def, snap)
+    lines = Context.splitLines(text)
+    included = includedFields
+    excluded = M.HANDOFF_EXCLUDED
   else
     lines = { def.description or def.label }
   end
@@ -458,6 +533,29 @@ function M.execute(id, snap, done)
       undo = function()
         Store.saveInbox(Inbox.remove(Store.loadInbox(), item.id))
       end,
+    })
+    return
+  end
+
+  if id == "agent.explain" or id == "agent.send" then
+    -- Task Handoff: the preview already showed the exact payload. Running the
+    -- action copies that payload so it can be pasted into the configured
+    -- agent; provider integration lands in M4 and is not faked here.
+    local text = M.handoff(def, snap)
+    local previous = noctalia.clipboardText()
+    local ok = noctalia.copyToClipboard(text, "text/plain")
+    local undo = nil
+    if previous ~= nil then
+      undo = function()
+        noctalia.copyToClipboard(previous, "text/plain")
+      end
+    end
+    finish(done, {
+      ok = ok == true,
+      lines = ok == true
+        and { "Task Handoff copied", "Paste it into your agent" }
+        or { "Could not copy the Task Handoff" },
+      undo = undo,
     })
     return
   end

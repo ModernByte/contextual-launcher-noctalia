@@ -25,13 +25,14 @@ local LIVE = "contextual/live"
 local INBOX = "contextual/inbox"
 local COMMAND = "contextual/command"
 
-local settings = { quick_limit = 5, enable_clipboard = true, debug = false, history_limit = 20 }
+local settings = { quick_limit = 5, enable_clipboard = true, debug = false, history_limit = 20, agent_configured = false }
 
 local function readSettings()
   settings.quick_limit = math.max(1, math.min(5, noctalia.getConfig("quick_limit") or 5))
   settings.enable_clipboard = noctalia.getConfig("enable_clipboard") ~= false
   settings.debug = noctalia.getConfig("debug") == true
   settings.history_limit = math.max(1, math.min(50, noctalia.getConfig("history_limit") or 20))
+  settings.agent_configured = noctalia.getConfig("agent_configured") == true
 end
 
 readSettings()
@@ -183,21 +184,6 @@ local function historyFor(snap)
   return out
 end
 
-local function validateLocked(snap)
-  local f = snap.fields
-  if Context.available(f.project) then
-    if not noctalia.fileExists(tostring(f.project.value)) then
-      return false, "project closed"
-    end
-  end
-  if Context.available(f.file) then
-    if not noctalia.fileExists(tostring(f.file.value)) then
-      return false, "file missing"
-    end
-  end
-  return true, nil
-end
-
 -- Timeline jump-back: make a past situation the frozen session snapshot. The
 -- stored snapshot has no clipboard text or selection, so a restore cannot
 -- resurrect a secret. It is locked for this session; the next summon returns to
@@ -341,6 +327,7 @@ publishSession = function()
     diff = session.diff,
     history = historyFor(snap),
     restored = session.restored,
+    agentConfigured = settings.agent_configured,
   })
 end
 
@@ -388,7 +375,7 @@ summon = function()
   if lockedPref and lockedPref.snapshot then
     snap = Context.deepCopySnapshot(lockedPref.snapshot)
     snap.locked = true
-    local valid, reason = validateLocked(snap)
+    local valid, reason = Context.validateLocked(snap)
     if valid then
       status = "ready"
     else
@@ -444,7 +431,7 @@ refreshSnapshot = function()
   end
 
   if session.snapshot.locked then
-    local valid, reason = validateLocked(session.snapshot)
+    local valid, reason = Context.validateLocked(session.snapshot)
     if valid then
       session.status = "ready"
       session.invalidReason = nil

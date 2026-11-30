@@ -29,6 +29,13 @@ _G.noctalia = {
   fuzzyScore = fakeFuzzy,
   log = function() end,
   tr = function(key) return key end,
+  fileExists = function(path)
+    local handle = io.open(path, "rb")
+    if handle then handle:close(); return true end
+    return false
+  end,
+  clipboardText = function() return nil end,
+  copyToClipboard = function() return true end,
 }
 
 -- --- require shim ----------------------------------------------------------
@@ -488,6 +495,129 @@ for _, c in ipairs(Score.quick(memCandidates, 5)) do
   if c.actionId == "memory.reset" then quickHasReset = true end
 end
 eq("mem: reset not in quick", quickHasReset, false)
+
+-- agent Task Handoff (M3): a structured payload, only declared fields, no raw dump
+local explainDef = Actions.get("agent.explain")
+check("agent: explain def exists", explainDef ~= nil, explainDef)
+eq("agent: explain external", explainDef.riskLevel, "external")
+eq("agent: explain needs project", table.concat(explainDef.requiredContext, ","), "project")
+local explainPrev = Actions.preview(explainDef, snapshot)
+check("agent: explain preview has lines", #explainPrev.lines >= 1, #explainPrev.lines)
+check("agent: explain included set", explainPrev.included ~= nil, explainPrev.included)
+check("agent: explain excluded set", explainPrev.excluded ~= nil, explainPrev.excluded)
+eq("agent: preview is undoable", explainPrev.supportsUndo, true)
+local explainExcludedCreds = false
+for _, e in ipairs(explainPrev.excluded or {}) do if e == "credentials" then explainExcludedCreds = true end end
+check("agent: explain excludes credentials", explainExcludedCreds, explainExcludedCreds)
+eq("agent: needs preview (external)", Actions.needsPreview(explainDef, false), true)
+check("agent: reason names the handoff",
+  Actions.reason(explainDef, snapshot):find("Task Handoff", 1, true) ~= nil,
+  Actions.reason(explainDef, snapshot))
+
+local sendDef = Actions.get("agent.send")
+check("agent: send def exists", sendDef ~= nil, sendDef)
+eq("agent: send external", sendDef.riskLevel, "external")
+-- Noctalia exposes no selection getter, so requiring selection would hide the
+-- row forever; the review handoff works whenever a file is in context.
+eq("agent: send needs file", table.concat(sendDef.requiredContext, ","), "file")
+local sendPrev = Actions.preview(sendDef, snapshot)
+check("agent: send preview has lines", #sendPrev.lines >= 1, #sendPrev.lines)
+local sendExcludedCreds = false
+for _, e in ipairs(sendPrev.excluded or {}) do if e == "credentials" then sendExcludedCreds = true end end
+check("agent: send excludes credentials", sendExcludedCreds, sendExcludedCreds)
+eq("agent: needs preview (external)", Actions.needsPreview(sendDef, false), true)
+
+-- The payload itself follows PRODUCT.md §9: Intent, Snapshot, Selection,
+-- Constraints, Expected result. Clipboard text never leaks into it.
+local secretSnap = {
+  fields = {
+    application = Context.field("VS Code", "compositor", "verified", "focused window"),
+    project = Context.field("/home/me/src/ModernByte", "extractor", "verified", "git"),
+    file = Context.field("/home/me/src/ModernByte/main.luau", "extractor", "verified", "title"),
+    clipboardText = Context.field("secret-token", "clipboard", "verified", "clipboard"),
+    selection = Context.field(nil, "none", "unavailable", "no selection API"),
+  },
+}
+local handoffText, handoffIncluded = Actions.handoff(explainDef, secretSnap)
+check("agent: handoff has title", handoffText:find("Task Handoff", 1, true) ~= nil, handoffText)
+check("agent: handoff has intent", handoffText:find("Intent: explain", 1, true) ~= nil, handoffText)
+check("agent: handoff has constraints", handoffText:find("Constraints:", 1, true) ~= nil, handoffText)
+check("agent: handoff has expected result", handoffText:find("Expected result: explain", 1, true) ~= nil, handoffText)
+check("agent: handoff omits clipboard", handoffText:find("secret-token", 1, true) == nil, handoffText)
+check("agent: handoff omits empty selection", handoffText:find("Selection:", 1, true) == nil, handoffText)
+eq("agent: handoff includes file", handoffIncluded[#handoffIncluded], "file")
+
+-- Running the handoff copies the exact payload and can be undone.
+local copied, clipboardBefore = nil, "previous-clipboard"
+noctalia.clipboardText = function() return clipboardBefore end
+noctalia.copyToClipboard = function(text) copied = text; return true end
+local handoffResult = nil
+Actions.execute("agent.explain", secretSnap, function(result) handoffResult = result end)
+eq("agent exec: ok", handoffResult and handoffResult.ok, true)
+check("agent exec: copied handoff", copied ~= nil and copied:find("Task Handoff", 1, true) ~= nil, copied)
+eq("agent exec: undo closure", type(handoffResult.undo), "function")
+handoffResult.undo()
+eq("agent exec: undo restores clipboard", copied, clipboardBefore)
+noctalia.clipboardText = function() return nil end
+
+
+-- Live QA: Context.validateLocked (lock/refresh matrix)
+local validSnap = {
+  fields = {
+    project = Context.field("/tmp", "extractor", "verified", "git"),
+    file = Context.field("/tmp", "extractor", "verified", "file"),
+  },
+}
+local ok, reason = Context.validateLocked(validSnap)
+check("live: validateLocked both exist", ok, ok)
+eq("live: validateLocked both exist reason", reason, nil)
+
+local missingProjectSnap = {
+  fields = {
+    project = Context.field("/nonexistent/project", "extractor", "verified", "git"),
+  },
+}
+ok, reason = Context.validateLocked(missingProjectSnap)
+check("live: validateLocked project missing", not ok, not ok)
+eq("live: validateLocked project missing reason", reason, "project closed")
+
+local missingFileSnap = {
+  fields = {
+    project = Context.field("/tmp", "extractor", "verified", "git"),
+    file = Context.field("/nonexistent/file.txt", "extractor", "verified", "file"),
+  },
+}
+ok, reason = Context.validateLocked(missingFileSnap)
+check("live: validateLocked file missing", not ok, not ok)
+eq("live: validateLocked file missing reason", reason, "file missing")
+
+local emptySnap = { fields = {} }
+ok, reason = Context.validateLocked(emptySnap)
+check("live: validateLocked empty context", ok, ok)
+
+-- Live QA: Stale context → only universal commands (no requiredContext)
+local emptyCands = Score.candidates(
+  { fields = Context.emptyFields(), derived = Context.deriveFlags(nil) }, {})
+local universalOnly = true
+for _, c in ipairs(emptyCands) do
+  local def = Actions.get(c.actionId)
+  if def and #(def.requiredContext or {}) > 0 then
+    universalOnly = false
+    break
+  end
+end
+check("live: stale context universal only", universalOnly, universalOnly)
+
+-- Live QA: Pin stability under re-ranking with memory bonus
+local memForGit = Memory.record(Memory.empty(), snapshot, "git.status", 1000)
+local memCands = Score.candidates(snapshot, { ["terminal.open"] = 1 }, memForGit)
+eq("live: pin still first after memory bonus", memCands[1].actionId, "terminal.open")
+eq("live: pin shortcut stable", memCands[1].stableShortcut, "Ctrl+1")
+local gitIdx = nil
+for i, c in ipairs(memCands) do
+  if c.actionId == "git.status" then gitIdx = i; break end
+end
+check("live: git.status below pinned terminal", gitIdx > 1, gitIdx)
 
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)
