@@ -1,0 +1,128 @@
+# Contextual Launcher — Deep Architecture (Noctalia 5)
+
+Version: 1.1.1-design
+
+
+## 1. Process & Isolation Model
+
+Noctalia runs each plugin entry in its own isolated Luau VM off the UI thread, with per-call time budgets. The architecture exploits this:
+
+- **Service VM** — the only place that:
+  - Subscribes to `noctalia.compositor`
+  - Reads clipboard / selection
+  - Spawns processes
+  - Performs HTTP
+  - Writes persistent storage
+  - Runs the rule engine and scorers
+
+- **Launcher / Widget / Panel / Shortcut VMs** — pure consumers of `noctalia.state` + thin IPC callers for action execution.
+
+This gives strong fault isolation: a bug in the launcher UI cannot freeze context collection, and a panicked extractor cannot take down the bar.
+
+## 2. Context Collection Pipeline
+
+```
+Compositor events
+       │
+       ▼
+┌──────────────────┐
+│  Event Normalizer │  (debounce title storms, filter irrelevant events)
+└────────┬─────────┘
+         │
+         ▼
+┌──────────────────┐
+│  Base Context     │  appId, title, pid, workspace, output...
+└────────┬─────────┘
+         │
+         ├──────────────────┐
+         ▼                  ▼
+┌─────────────────┐  ┌─────────────────┐
+│  Extractors     │  │  Clipboard /     │
+│  (url, git...)  │  │  Selection       │
+└────────┬────────┘  └────────┬────────┘
+         │                    │
+         └──────────┬─────────┘
+                    ▼
+           Enriched Context
+                    │
+                    ▼
+           Rule Engine + Scorer
+                    │
+                    ▼
+           Ranked Action List
+                    │
+                    ▼
+           noctalia.state.publish
+```
+
+Extractors are independently restartable and have their own caches and timeouts.
+
+## 3. Action Execution
+
+**Single path only.** UI never executes side effects. Every activation is:
+
+```
+executeAction(actionId, snapshotId)
+```
+
+The service applies risk policy, preview/confirm, binding to the snapshot, logging, cancel, and undo. Copy Path and Open URL go through the same API as AI handoff.
+
+Data contracts (normative): see `DATA-CONTRACTS.md`.
+
+- `ContextField` — value, source, confidenceState (not an action score)
+- `ActionDefinition` — registry entry with riskLevel, preview, execute, cancel, undo
+- `ActionCandidate` — scored list row: score, contextConfidence, matchReason, pin shortcut
+
+```luau
+-- Candidate published to state (not the registry definition)
+type ActionCandidate = {
+    actionId: string,
+    score: number,
+    contextConfidence: "verified" | "inferred" | "unavailable",
+    matchReason: string,
+    pinned: boolean,
+    stableShortcut: string?,
+}
+```
+
+## 4. Persistence
+
+- Location: plugin data directory under `$XDG_STATE_HOME/noctalia/plugins/...` or the official plugin storage API.
+- Format: JSON or MessagePack, written atomically.
+- Contents: user rules, usage statistics, history (ring buffer), AI provider config, feature flags.
+- Migration: versioned schema with automatic one-shot upgrades and backup of the previous file.
+
+## 5. Performance Budgets
+
+| Operation                  | Budget          | Strategy                          |
+|---------------------------|-----------------|-----------------------------------|
+| Context update (event)    | < 5 ms          | Pure data + cache lookup          |
+| Extractor (git, url...)   | < 30–80 ms      | Async + cache + timeout           |
+| Full rescore              | < 10 ms         | Incremental when possible         |
+| Launcher provider query   | < 16–20 ms      | Pre-ranked list + cheap filter    |
+| AI request                | unbounded       | Cancellable, progress in state    |
+
+## 6. Recovery Strategies
+
+- **Service death** → Noctalia restarts the service entry; on start it re-subscribes and rebuilds context from the current focused window.
+- **Storage corruption** → detect, move aside, start clean, notify user once.
+- **Compositor subscription loss** → exponential backoff re-subscribe + fallback to slower polling mode with clear degraded status.
+- **Action timeout** → mark as failed, free resources, do not block the rest of the system.
+
+## 7. Security Controls
+
+- Explicit capability flags in settings (network, process spawn, clipboard read, AI).
+- First-use confirmation for high-impact actions.
+- AppId allow/deny lists.
+- No automatic side effects on context change.
+- All external data (AI, HTTP) treated as untrusted when displayed.
+
+## 8. Observability
+
+- Structured status published to `contextual/status`.
+- Optional debug panel showing last N context transitions, extractor timings and rule match decisions.
+- Lightweight counters for actions executed, confirmations shown, errors.
+
+---
+
+This architecture prioritises **predictable latency**, **strong isolation** and **graceful degradation** — the three properties that matter most for a shell plugin that sits in the user’s critical path.
