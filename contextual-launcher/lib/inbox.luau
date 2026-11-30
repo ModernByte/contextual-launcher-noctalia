@@ -65,4 +65,11 @@ function M.remove(list, id)
   return out
 end
 
+function M.find(list, id)
+  for _, item in ipairs(list or {}) do
+    if item.id == id then return item end
+  end
+  return nil
+end
+
 return M

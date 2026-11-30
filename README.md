@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.6.0 (M2)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.7.0 (M2)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -66,6 +66,7 @@ contextual-launcher/
 ├── plugin.toml                 # Manifest + settings schema
 ├── service.luau                # Headless brain: compositor, context, registry, execution
 ├── panel.luau                  # The one overlay (Quick / Command / Context)
+├── inbox.luau                  # Inbox triage panel (browse/open/delete)
 ├── widget.luau                 # Ambient bar indicator (summons only)
 ├── lib/
 │   ├── context.luau            # ContextField / Snapshot helpers (pure)
@@ -85,6 +86,7 @@ contextual-launcher/
 |--------------------|---------------|-----------------------------------------------------|
 | `service`          | `[[service]]` | Context pipeline, ranking, execution, state publisher |
 | `panel` (palette)  | `[[panel]]`   | The one keyboard-first overlay                       |
+| `panel` (inbox)    | `[[panel]]`   | Inbox triage: browse / open / delete / clear         |
 | `widget` (indicator) | `[[widget]]` | Ambient project + confidence glyph; summons only     |
 
 There is no `launcher_provider` and no separate settings panel in the MVP. The
@@ -108,6 +110,7 @@ This strict separation guarantees that a slow or crashing UI entry cannot affect
 - `contextual/actions` — ranked candidates; `quick` capped, `all` for Command
 - `contextual/run` — preview / run progress / error
 - `contextual/status` — `healthy` / `degraded` / `error`
+- `contextual/inbox` — formatted Inbox rows for the triage panel
 - `contextual/command` — UI → service intents (summon, refresh, lock, execute, ...)
 
 ---

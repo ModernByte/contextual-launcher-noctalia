@@ -39,23 +39,37 @@ local function fileExists(path)
   return false
 end
 
+local function dirname(path)
+  return path:match("^(.*)/[^/]*$") or "."
+end
+
+-- Relative paths resolve against the requiring file's directory, like Luau.
+local baseStack = { root }
+
 function require(path)
-  if cache[path] ~= nil then return cache[path] end
-  local candidates = {
-    path,
-    root .. "/" .. path,
-    root .. "/lib/" .. path:gsub("^%./", ""),
-  }
+  local base = baseStack[#baseStack]
+  local candidates = {}
+  if path:sub(1, 2) == "./" then
+    candidates[#candidates + 1] = base .. "/" .. path:sub(3)
+  else
+    candidates[#candidates + 1] = base .. "/" .. path
+  end
+  candidates[#candidates + 1] = root .. "/" .. path
+  candidates[#candidates + 1] = root .. "/lib/" .. path:gsub("^%./", "")
+
   local chosen = nil
   for _, candidate in ipairs(candidates) do
-    candidate = candidate:gsub("^%./", "")
     if fileExists(candidate) then chosen = candidate; break end
   end
   assert(chosen, "cannot resolve require: " .. path)
+  if cache[chosen] ~= nil then return cache[chosen] end
+
   local chunk, err = loadfile(chosen)
   assert(chunk, err)
+  baseStack[#baseStack + 1] = dirname(chosen)
   local mod = chunk()
-  cache[path] = mod
+  baseStack[#baseStack] = nil
+  cache[chosen] = mod
   return mod
 end
 
@@ -284,6 +298,8 @@ eq("inbox: ring limit", #inboxList, 2)
 local afterRemove = Inbox.remove(inboxList, "inbox-2")
 eq("inbox: remove length", #afterRemove, 1)
 eq("inbox: removed id gone", afterRemove[1].id, inboxItem.id)
+eq("inbox: find", Inbox.find(inboxList, "inbox-2").id, "inbox-2")
+eq("inbox: find missing", Inbox.find(inboxList, "nope"), nil)
 
 local captureDef = Actions.get("inbox.capture")
 eq("inbox: modify risk", captureDef.riskLevel, "modify")

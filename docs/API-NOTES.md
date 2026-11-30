@@ -170,6 +170,11 @@ command, branch and remote and lists included/excluded data before running.
 - Inbox capture writes `inbox.json` (atomic) under the plugin data dir;
   `inbox_limit` (1–200, default 50) caps it. An item never includes
   `clipboardText` or `selection`; Undo removes the item the action wrote.
+- The triage panel is a second `[[panel]]` (`ModernByte/contextual-launcher:inbox`,
+  entry `inbox.luau`). It reads `contextual/inbox` and sends `inboxOpen`,
+  `inboxRemove`, `inboxClear`, `inboxRefresh` on the command channel. `Delete`
+  and `BackSpace` are valid `capture_keys`; open the panel over IPC with
+  `noctalia msg plugin ModernByte/contextual-launcher:service all inboxPanel`.
 
 ## Known limitations (MVP)
 

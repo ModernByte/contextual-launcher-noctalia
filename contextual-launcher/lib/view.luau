@@ -314,6 +314,13 @@ local function context(ctx)
         controlSize = "sm",
         onClick = function() ctx.onCaptureInbox() end,
       }),
+      ui.button({
+        text = "Open Inbox",
+        glyph = "inbox",
+        variant = "ghost",
+        controlSize = "sm",
+        onClick = function() ctx.onOpenInbox() end,
+      }),
     })
   end
 

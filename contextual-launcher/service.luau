@@ -11,6 +11,7 @@ local Store = require("./lib/store.luau")
 local Score = require("./lib/score.luau")
 local Enrich = require("./lib/enrich.luau")
 local History = require("./lib/history.luau")
+local Inbox = require("./lib/inbox.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -19,6 +20,7 @@ local ACTIONS = "contextual/actions"
 local RUN = "contextual/run"
 local STATUS = "contextual/status"
 local LIVE = "contextual/live"
+local INBOX = "contextual/inbox"
 local COMMAND = "contextual/command"
 
 local settings = { quick_limit = 5, enable_clipboard = true, debug = false, history_limit = 20 }
@@ -75,6 +77,49 @@ end
 local function publishRun(run)
   run.seq = nextSeq()
   noctalia.state.set(RUN, run)
+end
+
+local function formatInboxItem(item)
+  return {
+    id = item.id,
+    takenAt = item.takenAt,
+    time = noctalia.formatTime("%H:%M", math.floor((tonumber(item.takenAt) or 0) / 1000)),
+    label = Inbox.label(item),
+    application = item.application,
+    project = item.project,
+    file = item.file,
+    url = item.url,
+  }
+end
+
+local function publishInbox()
+  local items = {}
+  for _, item in ipairs(Store.loadInbox()) do
+    items[#items + 1] = formatInboxItem(item)
+  end
+  noctalia.state.set(INBOX, { seq = nextSeq(), items = items })
+end
+
+local function inboxRemove(id)
+  Store.saveInbox(Inbox.remove(Store.loadInbox(), id))
+  publishInbox()
+end
+
+local function inboxClear()
+  Store.clearInbox()
+  publishInbox()
+end
+
+local function inboxOpen(id)
+  local item = Inbox.find(Store.loadInbox(), id)
+  if item == nil then return end
+  if item.url and item.url ~= "" then
+    noctalia.runAsync({ "xdg-open", item.url })
+  elseif item.file and item.file ~= "" and noctalia.fileExists(item.file) then
+    noctalia.openPath(item.file)
+  elseif item.project and item.project ~= "" and noctalia.fileExists(item.project) then
+    noctalia.openPath(item.project)
+  end
 end
 
 local function publishLive()
@@ -499,6 +544,7 @@ local function runNow(def, snap, runId)
         message = result.message,
       })
     end
+    publishInbox()
   end)
 end
 
@@ -605,6 +651,7 @@ undoRun = function(runId)
     lines = { "Restored the previous state." },
     canUndo = false,
   })
+  publishInbox()
 end
 
 togglePin = function(actionId)
@@ -675,6 +722,14 @@ noctalia.state.watch(COMMAND, function(cmd)
     clearHistory()
   elseif action == "restoreSituation" then
     restoreSituation(cmd.situationId)
+  elseif action == "inboxRefresh" then
+    publishInbox()
+  elseif action == "inboxOpen" then
+    inboxOpen(cmd.id)
+  elseif action == "inboxRemove" then
+    inboxRemove(cmd.id)
+  elseif action == "inboxClear" then
+    inboxClear()
   end
 end)
 
@@ -724,6 +779,14 @@ function onIpc(event, payload)
     clearHistory()
   elseif event == "restoreSituation" and payload ~= nil and payload ~= "" then
     restoreSituation(payload)
+  elseif event == "inboxRefresh" then
+    publishInbox()
+  elseif event == "inboxRemove" and payload ~= nil and payload ~= "" then
+    inboxRemove(payload)
+  elseif event == "inboxClear" then
+    inboxClear()
+  elseif event == "inboxPanel" then
+    noctalia.togglePanel("ModernByte/contextual-launcher:inbox")
   elseif event == "execute" and session ~= nil and payload ~= nil and payload ~= "" then
     executeAction(payload, session.snapshot.id)
   end
@@ -734,6 +797,7 @@ end
 noctalia.state.set(SESSION, nil)
 noctalia.state.set(ACTIONS, nil)
 publishRun({ mode = "idle" })
+publishInbox()
 
 startCompositor()
 applyCompositorContext()

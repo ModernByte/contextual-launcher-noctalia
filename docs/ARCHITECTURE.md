@@ -145,6 +145,15 @@ InboxItem {
 - `Capture to Inbox` is `modify`: it previews included/excluded fields and
   confirms before writing. Undo removes the item by id.
 
+### Inbox triage panel (M2)
+
+A second `[[panel]]` (`:inbox`, entry `inbox.luau`) triages the captured items.
+It is a pure reader of `contextual/inbox` (service-formatted rows) and writes
+`inboxOpen` / `inboxRemove` / `inboxClear` / `inboxRefresh` to
+`contextual/command`. The service performs the actual open (URL via `xdg-open`,
+file/project via `noctalia.openPath`) and persistence, so the panel never
+touches processes or the filesystem.
+
 ## 5. Performance Budgets
 
 | Operation                  | Budget          | Strategy                          |

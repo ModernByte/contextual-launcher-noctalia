@@ -14,7 +14,7 @@
 |---|---|
 | id / каталог | `ModernByte/contextual-launcher` / `contextual-launcher/` |
 | `plugin_api` | `54` (`noctalia.compositor.subscribe`) |
-| entries | `service`, `panel` (palette), `widget` (indicator) |
+| entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
 | state | `contextual/session`, `contextual/actions`, `contextual/run`, `contextual/status`, `contextual/live` (service) / `contextual/command` (UI) |
 | проверенные host-факты | [docs/API-NOTES.md](docs/API-NOTES.md) |
 
