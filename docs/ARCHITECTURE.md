@@ -120,6 +120,25 @@ SituationRecord {
 - The view renders the diff and the recent-situation list in Context Mode in the
   order fixed by `UX-SPEC.md` (fields → Lock/Refresh → Diff → history).
 
+### Inbox capture (M2)
+
+`lib/inbox.luau` builds a capture item from the **declared** snapshot fields and
+keeps a newest-first ring. The service/action path persists it to `inbox.json`
+(atomic), capped by `inbox_limit` (1–200, default 50).
+
+```
+InboxItem {
+  id, takenAt, kind = "capture",
+  application?, project?, file?, url?, workspace?,
+  key,          -- project or file or url or "global"
+}
+```
+
+- `selection` is unavailable on this host, and `clipboardText` is deliberately
+  **not** a field, so capture cannot persist a clipboard secret.
+- `Capture to Inbox` is `modify`: it previews included/excluded fields and
+  confirms before writing. Undo removes the item by id.
+
 ## 5. Performance Budgets
 
 | Operation                  | Budget          | Strategy                          |

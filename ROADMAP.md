@@ -57,7 +57,13 @@ with the M4 integration API).
       `Clear history` action.
 - [ ] Context Timeline jump-back: selecting a past situation and restoring it
       as the frozen session snapshot (needs full snapshots in history).
-- [ ] Inbox capture (`Capture to Inbox` as Modify with preview).
+- [x] Inbox capture: `Capture to Inbox` is a Modify action with a preview
+      listing included/excluded fields; Context Mode exposes it for the current
+      snapshot. Items live in `inbox.json` (atomic, `inbox_limit`), and Undo
+      removes the item the action just wrote. Only declared fields are stored;
+      `clipboardText`/`selection` are never persisted.
+- [ ] Inbox triage UI (list, open, archive/delete). Capture exists; triage is
+      the remaining M2 surface.
 - [ ] Built-in workflows with per-step status, cancel, retry-step.
 
 ## M3 — memory and agents

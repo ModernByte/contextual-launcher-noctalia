@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.3.0"
+version      = "0.4.0"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"
@@ -33,6 +33,15 @@ description_key = "settings.history_limit.description"
 default         = 20
 min             = 1
 max             = 50
+
+[[setting]]
+key             = "inbox_limit"
+type            = "int"
+label_key       = "settings.inbox_limit.label"
+description_key = "settings.inbox_limit.description"
+default         = 50
+min             = 1
+max             = 200
 
 [[setting]]
 key             = "debug"

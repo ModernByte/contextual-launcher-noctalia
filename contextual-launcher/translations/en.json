@@ -12,6 +12,10 @@
       "label": "Situation history",
       "description": "How many recent situations to keep locally for Context Diff and the Timeline (1-50)."
     },
+    "inbox_limit": {
+      "label": "Inbox size",
+      "description": "How many captured Inbox items to keep locally (1-200)."
+    },
     "debug": {
       "label": "Debug logging",
       "description": "Write extractor and execution details to the Noctalia log."

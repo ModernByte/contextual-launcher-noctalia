@@ -285,6 +285,18 @@ local function context(ctx)
   local recent = historyBlock(ctx)
   if recent then children[#children + 1] = recent end
 
+  if ctx.session then
+    children[#children + 1] = ui.row({ gap = 8, align = "center" }, {
+      ui.button({
+        text = "Capture to Inbox",
+        glyph = "inbox",
+        variant = "secondary",
+        controlSize = "sm",
+        onClick = function() ctx.onCaptureInbox() end,
+      }),
+    })
+  end
+
   return ui.column({ flexGrow = 1, gap = 8 }, children)
 end
 

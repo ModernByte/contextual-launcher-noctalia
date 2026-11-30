@@ -109,4 +109,24 @@ function M.clearHistory()
   M.remove("history.json")
 end
 
+function M.loadInbox()
+  local raw = M.read("inbox.json", nil)
+  if type(raw) ~= "table" then return {} end
+  local out = {}
+  for _, item in ipairs(raw) do
+    if type(item) == "table" and type(item.id) == "string" then
+      out[#out + 1] = item
+    end
+  end
+  return out
+end
+
+function M.saveInbox(inbox)
+  return M.write("inbox.json", inbox or {})
+end
+
+function M.clearInbox()
+  M.remove("inbox.json")
+end
+
 return M

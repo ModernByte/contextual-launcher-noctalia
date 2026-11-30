@@ -5,6 +5,34 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.4.0] - M2 (Inbox capture)
+
+### Added
+- **Capture to Inbox** action (`inbox.capture`): a `modify` action that
+  previews the declared fields and writes a local inbox item. Undo removes the
+  item it just wrote.
+- `lib/inbox.luau` pure helpers (`item`, `label`, `push`, `remove`) and
+  `Store.loadInbox` / `saveInbox` / `clearInbox`.
+- Context Mode exposes **Capture to Inbox** for the current snapshot
+  (UX-SPEC Context Mode §6).
+- New `inbox_limit` setting (1–200, default 50); `inbox.json` is written
+  atomically.
+- `tests/logic_test.lua` grows to 67 checks (inbox shape, ring/remove,
+  preview inclusion/exclusion, execute + undo through the action path).
+
+### Privacy
+- An inbox item stores only application, project, file, url, workspace and
+  timestamp. `selection` is unavailable on this host and `clipboardText` is
+  never persisted, so capture cannot smuggle clipboard secrets.
+
+### Fixed
+- `lib/compositor.luau`: opening the panel (`keyboard_focus = "exclusive"`)
+  makes niri emit `WindowFocusChanged { id = nil }` ~14 ms later, which cleared
+  the application right before the snapshot was taken. The reducer now retains
+  the last real window across that transient loss and clears it on
+  `WindowClosed` or when switching to an empty workspace. Verified live: a
+  capture now records `application = "Google Chrome"`.
+
 ## [0.3.0] - M2 (Context Diff + situation history)
 
 ### Added
