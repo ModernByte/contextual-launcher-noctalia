@@ -5,6 +5,7 @@
 -- It never touches the compositor, processes, clipboard, or the network.
 
 local Search = require("./lib/search.luau")
+local Intent = require("./lib/intent.luau")
 local View = require("./lib/view.luau")
 
 local SESSION = "contextual/session"
@@ -45,7 +46,11 @@ local function visible()
 
   if mode == "command" then
     local base = actions.all or {}
-    if query ~= "" then return Search.filter(base, query) end
+    if query ~= "" then
+      -- Intent search (M3): a phrase can promote a workflow/action, but it only
+      -- reorders the list - the user still presses Enter.
+      return Search.filter(base, query, Intent.boostFor(query, base))
+    end
     return base
   end
 
