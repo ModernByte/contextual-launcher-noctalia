@@ -106,6 +106,9 @@ local function rerender()
         })
       end
     end,
+    onOpenInbox = function()
+      noctalia.togglePanel("ModernByte/contextual-launcher:inbox")
+    end,
   }))
 end
 

@@ -5,6 +5,19 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.7.0] - M2 (Inbox triage)
+
+### Added
+- **Inbox triage panel** (`ModernByte/contextual-launcher:inbox`): lists captured
+  items, opens (URL / file / project), deletes the selected item, clears all, and
+  refreshes. Keyboard: `Up`/`Down`, `Enter` open, `Delete`/`BackSpace` remove,
+  `Ctrl+R` refresh; the same actions are available as buttons.
+- `contextual/inbox` state channel with service-formatted rows (time, label,
+  url/project/application); service commands `inboxRefresh`, `inboxOpen`,
+  `inboxRemove`, `inboxClear`, and IPC `inboxPanel` to open the panel.
+- Context Mode gets an **Open Inbox** button next to **Capture to Inbox**.
+- `Inbox.find`; harness grows to 89 checks.
+
 ## [0.6.0] - M2 (Timeline jump-back)
 
 ### Added

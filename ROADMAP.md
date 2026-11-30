@@ -66,8 +66,10 @@ with the M4 integration API).
       snapshot. Items live in `inbox.json` (atomic, `inbox_limit`), and Undo
       removes the item the action just wrote. Only declared fields are stored;
       `clipboardText`/`selection` are never persisted.
-- [ ] Inbox triage UI (list, open, archive/delete). Capture exists; triage is
-      the remaining M2 surface.
+- [x] Inbox triage UI: a separate `inbox` panel lists captured items, opens
+      URL/file/project, deletes the selected item, clears all and refreshes.
+      `contextual/inbox` is service-owned; the panel is a pure reader and
+      command writer.
 - [ ] Built-in workflows with per-step status, cancel, retry-step.
 
 ## M3 — memory and agents

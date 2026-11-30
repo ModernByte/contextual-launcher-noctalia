@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.6.0` |
+| Плагин | `0.7.0` |
 | Фаза | M2 |
-| Ветка | `feat/m2c-timeline` |
+| Ветка | `feat/m2d-inbox-panel` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M2c: Timeline jump-back (sanitized snapshots, restore, history click) | done | `feat/m2c-timeline` |
-| reviewer | privacy (no clipboard/selection in history), lock/stale review | done | `feat/m2c-timeline` |
-| qa | lint + harness + live restore via IPC | done | `feat/m2c-timeline` |
+| implementer | M2d: Inbox triage panel, `contextual/inbox`, open/delete/clear | done | `feat/m2d-inbox-panel` |
+| reviewer | isolation (panel never spawns), state ownership, chords | done | `feat/m2d-inbox-panel` |
+| qa | lint + harness + live panel open/delete | done | `feat/m2d-inbox-panel` |
 
 ## Implemented
 
@@ -28,6 +28,8 @@
 - `contextual-launcher/panel.luau` + `lib/view.luau` — one palette with Quick,
   Command and Context modes, preview/result views, `Ctrl+Enter` preview,
   `Ctrl+P` pin/unpin, keyboard paths.
+- `contextual-launcher/inbox.luau` — Inbox triage panel: browse, open,
+  delete, clear, refresh; pure reader of `contextual/inbox`.
 - `contextual-launcher/widget.luau` — ambient project + confidence indicator;
   click summons the palette, right click refreshes live context.
 - `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing.
@@ -70,6 +72,10 @@
   version token is never treated as a file name.
 - A stored history snapshot never contains `clipboardText` or `selection`; they
   are erased before `history.json` is written.
+- `contextual/session` and `contextual/inbox` are service-owned; the palette
+  and inbox panel only read them and write intents to `contextual/command`.
+- The inbox panel never spawns or opens files itself; the service owns
+  `xdg-open` / `noctalia.openPath`.
 - `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
@@ -100,8 +106,11 @@
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
   fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
   previous lookup and diff, restore snapshot (secrets stripped), find, inbox
-  shape/ring/remove, inbox execute + undo, editor cwd fallback, Wayland VS Code
-  id — **87/87 pass**.
+  shape/ring/remove/find, inbox execute + undo, editor cwd fallback, Wayland
+  VS Code id — **89/89 pass**.
+- Live Inbox triage: opened `:inbox` over service IPC, `Delete` removed the
+  selected item from `inbox.json`, 0 ui-tree warnings; the panel never logs a
+  process/open call.
 - Live Timeline: recorded A then B, restored A over service IPC, then
   `Capture to Inbox` wrote `url = timeline-A`; **0 ui-tree warnings**.
 - Live editor: VS Code (`com.microsoft.VSCode`, folder window, title without a
@@ -148,9 +157,8 @@ declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
 
 ## Next
 
-1. Merge this PR, tag `v0.6.0`, sync `STATE.md`.
-2. M2 remains: Inbox triage UI, built-in workflow runs
-   (per-step status / cancel / retry-step).
+1. Merge this PR, tag `v0.7.0`, sync `STATE.md`.
+2. M2 remains: built-in workflow runs (per-step status / cancel / retry-step).
 3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
 4. `Alt+Enter` only when a contract exists.
