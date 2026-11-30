@@ -154,6 +154,38 @@ It is a pure reader of `contextual/inbox` (service-formatted rows) and writes
 file/project via `noctalia.openPath`) and persistence, so the panel never
 touches processes or the filesystem.
 
+### Workflow runs (M2)
+
+`lib/workflow.luau` holds the built-in definitions as **data** and the pure run
+helpers (`newRun`, `current`, `isRiskGated`). Execution stays in the service:
+
+```
+WorkflowRun {
+  runId, workflowId, title, snapshotId,
+  stepIndex,               -- number of completed steps
+  steps[] = { id, label, kind, riskLevel, status, lines, error, confirmed? },
+  finished?, cancelled?,
+}
+```
+
+- A run is bound to the snapshot it started from; a different or stale snapshot
+  is refused instead of silently using the live context.
+- Steps execute one at a time through `Actions.runWorkflowStep`, so the palette
+  never spawns anything. `git status` / `git diff` are `local`; the Inbox
+  capture step is `modify`.
+- `isRiskGated` stops the run before the first crossing of Modify / External /
+  Critical and publishes `mode = "workflow-preview"` with `pendingStep`. The
+  confirmation is per step, not per run.
+- `Cancel` stops before the next step: pending steps become `cancelled`, finished
+  steps keep their honest status and output, and a running command is not
+  killed (its step is marked cancelled when it returns).
+- A failed step keeps the run alive with `canRetry`, so `Retry step` re-runs only
+  that step and then continues.
+- `contextual/run` carries the whole run; the palette is a pure renderer and
+  sends `workflow` / `workflowConfirm` / `workflowCancel` / `workflowRetry` on
+  `contextual/command`.
+
+
 ## 5. Performance Budgets
 
 | Operation                  | Budget          | Strategy                          |

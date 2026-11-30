@@ -5,6 +5,32 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.8.0] - M2 (Built-in workflow runs)
+
+### Added
+- Built-in workflows: `workflow.review-changes` (git status / diff stat / diff for
+  the project) and `workflow.capture-review` (git status → capture to Inbox).
+  They appear as Command Mode candidates with their step count and their
+  highest-risk step marked; Quick Mode never lists a workflow.
+- Workflow engine in the service: step-by-step execution with per-step status,
+  risk-gated confirm (risky step → preview → `Run step` / `Cancel`), cancel, and
+  retry of the failed step. Runs reference the snapshot they were started from
+  and refuse to start on a stale or different snapshot.
+- Workflow progress state on the run channel (`workflow` / `workflow-preview` /
+  `workflowConfirm` / `workflowCancel` / `workflowRetry`, plus `finished`,
+  `cancelled`, `canRetry`, `pendingStep`); the palette renders the step timeline
+  with status markers, the latest step output and the actions that apply.
+- UI activation path: a palette candidate with `kind = "workflow"` sends
+  `workflow` with `workflowId` + `snapshotId` (the UI never runs side effects).
+  `Ctrl+P` does not pin a workflow (pin slots address action definitions).
+
+### Fixed
+- A workflow owns the overlay while it runs: activation chords no longer fall
+  through to the action list behind the step timeline.
+- A failed `git` step reports git's own error instead of claiming a clean tree,
+  and `Ctrl+Enter`/`Enter` never confirm a `critical` workflow step (those need
+  the primary button, same rule as actions).
+
 ## [0.7.0] - M2 (Inbox triage)
 
 ### Added

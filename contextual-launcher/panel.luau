@@ -61,6 +61,13 @@ end
 
 local function activateCandidate(candidate)
   if candidate == nil or session == nil then return end
+  if candidate.kind == "workflow" then
+    send("workflow", {
+      workflowId = candidate.actionId,
+      snapshotId = session.snapshotId,
+    })
+    return
+  end
   send("execute", {
     actionId = candidate.actionId,
     snapshotId = session.snapshotId,
@@ -109,6 +116,9 @@ local function rerender()
     onOpenInbox = function()
       noctalia.togglePanel("ModernByte/contextual-launcher:inbox")
     end,
+    onStepConfirm = function(runId) send("workflowConfirm", { runId = runId }) end,
+    onWorkflowCancel = function(runId) send("workflowCancel", { runId = runId }) end,
+    onWorkflowRetry = function(runId) send("workflowRetry", { runId = runId }) end,
   }))
 end
 
@@ -132,6 +142,13 @@ function onSearchSubmit(_value)
     if run.riskLevel ~= "critical" then
       send("confirm", { runId = run.runId })
     end
+  elseif run.mode == "workflow-preview" then
+    -- A critical step is confirmed with the primary button only.
+    if (run.pendingStep and run.pendingStep.riskLevel) ~= "critical" then
+      send("workflowConfirm", { runId = run.runId })
+    end
+  elseif run.mode == "workflow" then
+    if run.finished then send("clearRun") end
   elseif run.mode == "result" or run.mode == "error" then
     send("clearRun")
   elseif run.mode == "idle" then
@@ -142,19 +159,38 @@ end
 function onKey(chord, pressed)
   if not pressed then return end
 
-  if run.mode == "preview" then
+  if run.mode == "preview" or run.mode == "workflow-preview" then
     if chord == "Return" then
-      -- Critical actions require the primary button (UX-SPEC: preview and confirm).
-      if run.riskLevel ~= "critical" then
+      if run.mode == "workflow-preview" then
+        if (run.pendingStep and run.pendingStep.riskLevel) ~= "critical" then
+          send("workflowConfirm", { runId = run.runId })
+        end
+      elseif run.riskLevel ~= "critical" then
+        -- Critical actions require the primary button (UX-SPEC: preview and confirm).
         send("confirm", { runId = run.runId })
       end
     elseif chord == "Tab" or chord == "ctrl+k" then
-      send("cancelRun")
+      if run.mode == "workflow-preview" then
+        send("workflowCancel", { runId = run.runId })
+      else
+        send("cancelRun")
+      end
     end
     return
   end
 
   if run.mode == "running" then return end
+
+  -- A workflow owns the overlay while it runs: the list is replaced by the step
+  -- timeline, so activation chords must not fall through to candidates.
+  if run.mode == "workflow" then
+    if run.finished then
+      if chord == "Return" or chord == "Tab" or chord == "ctrl+r" then send("clearRun") end
+    elseif chord == "Tab" then
+      send("workflowCancel", { runId = run.runId })
+    end
+    return
+  end
 
   if run.mode == "result" or run.mode == "error" then
     if chord == "Return" or chord == "Tab" or chord == "ctrl+r" then
@@ -184,20 +220,28 @@ function onKey(chord, pressed)
     send("refresh")
   elseif chord == "ctrl+Return" then
     -- Run with preview: safe/local actions get the same preview state as risk-
-    -- gated ones, instead of executing immediately.
+    -- gated ones, instead of executing immediately. A workflow is already
+    -- risk-gated per step, so it starts the normal way.
     local candidate = visible()[selected]
     if candidate and session ~= nil then
-      send("execute", {
-        actionId = candidate.actionId,
-        snapshotId = session.snapshotId,
-        forcePreview = true,
-      })
+      if candidate.kind == "workflow" then
+        activateCandidate(candidate)
+      else
+        send("execute", {
+          actionId = candidate.actionId,
+          snapshotId = session.snapshotId,
+          forcePreview = true,
+        })
+      end
     end
   elseif chord == "ctrl+l" then
     if session and session.locked then send("unlock") else send("lock") end
   elseif chord == "ctrl+p" then
     local candidate = visible()[selected]
-    if candidate then send("pin", { actionId = candidate.actionId }) end
+    -- Pin slots address action definitions; a workflow id would never resolve.
+    if candidate and candidate.kind ~= "workflow" then
+      send("pin", { actionId = candidate.actionId })
+    end
   else
     local slotText = chord:match("^ctrl%+(%d)$")
     if slotText then

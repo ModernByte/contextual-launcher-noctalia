@@ -430,10 +430,134 @@ local function footer()
   return ui.row({ gap = 10, align = "center" }, children)
 end
 
+local function stepMarker(status)
+  if status == "done" then return "✓" end
+  if status == "running" then return "●" end
+  if status == "failed" then return "!" end
+  if status == "cancelled" then return "×" end
+  return "○"
+end
+
+local function workflowBlock(ctx)
+  local run = ctx.run
+  local rows = {
+    ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = run.title or "Workflow", fontWeight = "bold", fontSize = 15, flexGrow = 1 }),
+      ui.label({
+        text = tostring(run.stepIndex or 0) .. "/" .. tostring(run.stepCount or 0),
+        fontSize = 10,
+        color = "on_surface/0.55",
+      }),
+    }),
+  }
+
+  local lastWithLines = nil
+  for _, step in ipairs(run.steps or {}) do
+    local color = "on_surface/0.45"
+    if step.status == "done" then color = "primary"
+    elseif step.status == "running" then color = "primary"
+    elseif step.status == "failed" then color = "error"
+    end
+    rows[#rows + 1] = ui.row({ gap = 6, align = "center", paddingV = 2 }, {
+      ui.label({ text = stepMarker(step.status), fontSize = 12, color = color, width = 14 }),
+      ui.label({ text = step.label or step.id, fontSize = 11, flexGrow = 1, maxLines = 1 }),
+      ui.label({ text = step.status or "", fontSize = 9, color = color }),
+    })
+    if #(step.lines or {}) > 0 then lastWithLines = step end
+    if step.status == "failed" then
+      for _, line in ipairs(step.lines or {}) do
+        rows[#rows + 1] = ui.label({ text = line, fontSize = 10, color = "error", maxLines = 2 })
+      end
+      if step.error then
+        rows[#rows + 1] = ui.label({ text = step.error, fontSize = 10, color = "error", maxLines = 2 })
+      end
+    end
+  end
+
+  -- Keep the newest step output visible: a workflow is only useful if the user
+  -- can read what the last step actually returned.
+  if lastWithLines and lastWithLines.status ~= "failed" then
+    for index, line in ipairs(lastWithLines.lines) do
+      if index > 4 then
+        rows[#rows + 1] = ui.label({
+          text = "… " .. tostring(#lastWithLines.lines - 4) .. " more lines",
+          fontSize = 10,
+          color = "on_surface/0.45",
+        })
+        break
+      end
+      rows[#rows + 1] = ui.label({ text = line, fontSize = 10, color = "on_surface/0.7", maxLines = 1 })
+    end
+  end
+
+  if run.mode == "workflow-preview" and run.pendingStep then
+    local level = run.pendingStep.riskLevel or "modify"
+    rows[#rows + 1] = ui.label({
+      text = (level == "critical" and "Critical" or (level == "external" and "External" or "Modify"))
+        .. " step — review before running",
+      fontSize = 10,
+      color = "error",
+    })
+  end
+
+  if run.finished then
+    rows[#rows + 1] = ui.label({
+      text = run.cancelled and "Workflow cancelled. Completed steps above already ran."
+        or "Workflow finished.",
+      fontSize = 10,
+      color = run.cancelled and "tertiary" or "primary",
+    })
+  end
+
+  local buttons = {}
+  if run.mode == "workflow-preview" then
+    buttons[#buttons + 1] = ui.button({
+      text = "Run step",
+      variant = "primary",
+      controlSize = "sm",
+      onClick = function() ctx.onStepConfirm(run.runId) end,
+    })
+    buttons[#buttons + 1] = ui.button({
+      text = "Cancel",
+      variant = "ghost",
+      controlSize = "sm",
+      onClick = function() ctx.onWorkflowCancel(run.runId) end,
+    })
+  elseif run.finished then
+    buttons[#buttons + 1] = ui.button({
+      text = "Back",
+      variant = "secondary",
+      controlSize = "sm",
+      onClick = function() ctx.onClearRun() end,
+    })
+  else
+    if run.canRetry then
+      buttons[#buttons + 1] = ui.button({
+        text = "Retry step",
+        glyph = "refresh",
+        variant = "secondary",
+        controlSize = "sm",
+        onClick = function() ctx.onWorkflowRetry(run.runId) end,
+      })
+    end
+    buttons[#buttons + 1] = ui.button({
+      text = "Cancel",
+      variant = "ghost",
+      controlSize = "sm",
+      onClick = function() ctx.onWorkflowCancel(run.runId) end,
+    })
+  end
+
+  rows[#rows + 1] = ui.row({ gap = 8, align = "center", paddingV = 6 }, buttons)
+  return ui.column({ flexGrow = 1, gap = 6 }, rows)
+end
+
 function M.build(ctx)
   local children = { header(ctx), search(ctx) }
 
-  if ctx.run.mode ~= "idle" then
+  if ctx.run.mode == "workflow" or ctx.run.mode == "workflow-preview" then
+    children[#children + 1] = workflowBlock(ctx)
+  elseif ctx.run.mode ~= "idle" then
     children[#children + 1] = runBlock(ctx)
   elseif ctx.mode == "context" then
     children[#children + 1] = context(ctx)

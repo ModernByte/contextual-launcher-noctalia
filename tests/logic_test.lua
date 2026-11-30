@@ -203,6 +203,13 @@ eq("score: pin first", pinned[1].actionId, "terminal.open")
 eq("score: pin shortcut", pinned[1].stableShortcut, "Ctrl+2")
 check("score: quick <= 5", #Score.quick(candidates, 5) <= 5, #Score.quick(candidates, 5))
 
+-- Quick Mode is actions only; workflows are Command Mode results (UX-SPEC).
+local quickHasWorkflow = false
+for _, candidate in ipairs(Score.quick(candidates, 5)) do
+  if candidate.kind == "workflow" then quickHasWorkflow = true end
+end
+eq("score: quick excludes workflows", quickHasWorkflow, false)
+
 -- universal commands survive an empty context (invariant 10)
 local emptyCandidates = Score.candidates(
   { fields = Context.emptyFields(), derived = Context.deriveFlags(nil) }, {})
@@ -334,6 +341,49 @@ check("search: alias", #byAlias >= 1 and byAlias[1].actionId == "git.push", #byA
 local byFuzzy = Search.filter(candidates, "stt")
 check("search: fuzzy", #byFuzzy >= 1 and byFuzzy[1].actionId == "git.status", #byFuzzy)
 eq("search: no match", #Search.filter(candidates, "zzzz"), 0)
+
+-- workflow definitions + run engine
+local Workflow = require("./lib/workflow.luau")
+local reviewDef = Workflow.get("workflow.review-changes")
+check("wf: review def exists", reviewDef ~= nil, reviewDef)
+eq("wf: review risk", reviewDef.riskLevel, "local")
+eq("wf: review steps", reviewDef.stepCount, 3)
+eq("wf: capture def risk", Workflow.get("workflow.capture-review").riskLevel, "modify")
+
+local run = Workflow.newRun(reviewDef, snapshot.id, "wf-1")
+eq("wf: run id", run.runId, "wf-1")
+eq("wf: run workflowId", run.workflowId, "workflow.review-changes")
+eq("wf: steps initialized", #run.steps, 3)
+eq("wf: first pending", run.steps[1].status, "pending")
+eq("wf: current step", Workflow.current(run).id, "status")
+eq("wf: isRiskGated local", Workflow.isRiskGated(Workflow.current(run)), false)
+run.stepIndex = 1
+local statStep = Workflow.current(run)
+eq("wf: local step not gated", Workflow.isRiskGated(statStep), false)
+-- capture-review's second step is `modify`, so it must stop for confirmation.
+local captureRun = Workflow.newRun(Workflow.get("workflow.capture-review"), snapshot.id, "wf-2")
+captureRun.stepIndex = 1
+local captureStep = Workflow.current(captureRun)
+eq("wf: capture step risk", captureStep.riskLevel, "modify")
+eq("wf: capture step isRiskGated", Workflow.isRiskGated(captureStep), true)
+
+-- workflow candidates from score.luau (uses the same candidates array above)
+local wfCandidates = {}
+for _, c in ipairs(candidates) do
+  if c.category == "workflow" then wfCandidates[#wfCandidates+1] = c end
+end
+check("wf: candidates present", #wfCandidates >= 2, #wfCandidates)
+local hasReviewCand = false
+for _, c in ipairs(wfCandidates) do
+  if c.actionId == "workflow.review-changes" and c.kind == "workflow" and c.stepCount == 3 then
+    hasReviewCand = true
+  end
+end
+check("wf: review candidate kind+steps", hasReviewCand, hasReviewCand)
+-- A run whose steps are exhausted has no current step.
+local doneRun = Workflow.newRun(reviewDef, snapshot.id, "wf-3")
+doneRun.stepIndex = 3
+eq("wf: exhausted run", Workflow.current(doneRun), nil)
 
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

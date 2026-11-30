@@ -5,6 +5,7 @@
 
 local Context = require("./context.luau")
 local Actions = require("./actions.luau")
+local Workflow = require("./workflow.luau")
 
 local M = {}
 
@@ -57,6 +58,39 @@ function M.candidates(snap, pins)
     end
   end
 
+  -- Workflows are candidates too, but the row advertises the step count rather
+  -- than pretending to be a single action (UX-SPEC "Command Mode").
+  for _, def in ipairs(Workflow.defs) do
+    local available = true
+    for _, name in ipairs(def.requiredContext or {}) do
+      if not Context.available(snap.fields[name]) then
+        available = false
+        break
+      end
+    end
+
+    if available then
+      local confidence = Context.weakest(snap.fields, def.requiredContext)
+      local score = def.priority or 50
+      if confidence == "inferred" then score = score - 10 end
+      out[#out + 1] = {
+        actionId = def.id,
+        label = def.label,
+        description = def.description,
+        icon = def.icon,
+        category = "workflow",
+        aliases = def.aliases,
+        riskLevel = def.riskLevel,
+        score = score,
+        contextConfidence = confidence,
+        matchReason = "Workflow · " .. tostring(#def.steps) .. " steps",
+        pinned = false,
+        kind = "workflow",
+        stepCount = #def.steps,
+      }
+    end
+  end
+
   table.sort(out, function(a, b)
     if a.pinned ~= b.pinned then return a.pinned == true end
     if a.pinned and b.pinned and a.stableShortcut ~= b.stableShortcut then
@@ -73,7 +107,9 @@ function M.quick(cands, limit)
   local out = {}
   for _, candidate in ipairs(cands) do
     if #out >= limit then break end
-    if candidate.contextConfidence ~= "unavailable" then
+    -- Workflows live in Command Mode (UX-SPEC "Command Mode": actions,
+    -- workflows, pinned, then universal commands). Quick stays ≤ 5 actions.
+    if candidate.contextConfidence ~= "unavailable" and candidate.kind ~= "workflow" then
       out[#out + 1] = candidate
     end
   end
