@@ -96,6 +96,7 @@ local function rerender()
     onCancel = function() send("cancelRun") end,
     onClearRun = function() send("clearRun") end,
     onUndo = function(runId) send("undo", { runId = runId }) end,
+    onClearHistory = function() send("clearHistory") end,
   }))
 end
 

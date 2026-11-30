@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.2.0"
+version      = "0.3.0"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"
@@ -24,6 +24,15 @@ type            = "bool"
 label_key       = "settings.enable_clipboard.label"
 description_key = "settings.enable_clipboard.description"
 default         = true
+
+[[setting]]
+key             = "history_limit"
+type            = "int"
+label_key       = "settings.history_limit.label"
+description_key = "settings.history_limit.description"
+default         = 20
+min             = 1
+max             = 50
 
 [[setting]]
 key             = "debug"

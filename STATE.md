@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.2.0` |
-| Фаза | M1 |
-| Ветка | `feat/m1-pins-undo-preview` |
+| Плагин | `0.3.0` |
+| Фаза | M2 |
+| Ветка | `feat/m2a-context-diff` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M1: pins inline, Undo surfacing, `Ctrl+Enter` run-with-preview, roadmap alignment | done | `feat/m1-pins-undo-preview` |
-| reviewer | invariants / spec-order / API review | done | `feat/m1-pins-undo-preview` |
-| qa | lint + harness + live keyboard (wtype) | done | `feat/m1-pins-undo-preview` |
+| implementer | M2a: Context Diff + situation history ring buffer/display/clear | done | `feat/m2a-context-diff` |
+| reviewer | spec-order / privacy / persistence review | done | `feat/m2a-context-diff` |
+| qa | lint + harness + live history/clear | done | `feat/m2a-context-diff` |
 
 ## Implemented
 
@@ -37,7 +37,12 @@
   `needsPreview(def, forcePreview)` risk policy.
 - `lib/score.luau` — ranking, Quick cap, pinned shortcuts.
 - `lib/search.luau` — alias + fuzzy filtering.
-- `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`.
+- `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
+  situation history (`history.json`).
+- `lib/history.luau` — compact situation records, identity key, dedupe, ring
+  buffer, previous lookup and Context Diff (pure).
+- Context Mode: diff block (Previous / Current / changed fields) and recent
+  situation list with `Clear history`.
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
 - `tests/logic_test.lua` — 35 pure-logic checks.
@@ -47,6 +52,12 @@
 - The palette is a `[[panel]]`, not a `[[layer]]`: layers have no `onKey`;
   a panel with `capture_keys` is the only keyboard-first surface on Noctalia.
 - `plugin_api = 54` because `noctalia.compositor.subscribe` is required.
+- Situation identity = `project` or `file` or `url`; a `global` (no-target)
+  situation is not recorded, so history never becomes an activity log.
+- Re-summoning an identical situation refreshes the head instead of pushing a
+  duplicate; volatile `title` is not part of the identity.
+- Context Diff only reports fields the snapshot actually has; it never invents
+  branch names, file counts or commit counts.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
   `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
   so no extra section is added.
@@ -74,7 +85,11 @@
 - Pure-logic harness (`tests/logic_test.lua`): title parsing, remote
   normalization, niri reducer, candidates, Quick cap, pin stability, header
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
-  fallback, risk policy, preview/undo contract — **35/35 pass**.
+  fallback, risk policy, preview/undo contract, history identity/dedupe/ring,
+  previous lookup and diff — **48/48 pass**.
+- Live history: a summoned URL situation was written to `history.json`; the
+  Context Mode History section rendered with **0 ui-tree warnings**;
+  `clearHistory` over service IPC removed the file.
 
 ## Reviewer findings
 
@@ -103,10 +118,11 @@ declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
 
 ## Next
 
-1. Merge this PR, tag `v0.2.0`, sync `STATE.md`.
-2. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
+1. Merge this PR, tag `v0.3.0`, sync `STATE.md`.
+2. M2: Timeline jump-back (full snapshots in history), Inbox capture
+   (`Capture to Inbox` as Modify with preview), built-in workflow runs
+   (per-step status / cancel / retry-step).
+3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
-3. M2: Context Diff, Inbox, situation history, Timeline, workflow runs
-   (progress / cancel / retry-step).
 4. M1 leftovers: `Alt+Enter` when a contract exists; better file extraction
    for editors without a title path (needs live validation).

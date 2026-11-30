@@ -45,11 +45,19 @@ with the M4 integration API).
 
 ## M2 — situations, not commands
 
-- [ ] Context Diff against the previous snapshot in the same project (shared
-      milestone M2).
+- [x] Context Diff against the previous situation in the same project/file/url
+      group (shared milestone M2): computed in the service from the compact
+      situation record, rendered in Context Mode after Lock/Refresh. Only
+      fields the snapshot actually has are reported — no invented file/commit
+      counts.
+- [x] Situation history: newest-first ring buffer of compact records in
+      `history.json` (atomic), capped by the `history_limit` setting (1–50,
+      default 20), re-summoning the same situation refreshes the head instead
+      of duplicating it, and Context Mode lists it with an obvious
+      `Clear history` action.
+- [ ] Context Timeline jump-back: selecting a past situation and restoring it
+      as the frozen session snapshot (needs full snapshots in history).
 - [ ] Inbox capture (`Capture to Inbox` as Modify with preview).
-- [ ] Situation history (project/file/url ring buffer, local, clearable).
-- [ ] Context Timeline.
 - [ ] Built-in workflows with per-step status, cancel, retry-step.
 
 ## M3 — memory and agents
