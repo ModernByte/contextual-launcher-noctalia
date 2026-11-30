@@ -5,6 +5,28 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.5.0] - M1 leftover (editor extraction)
+
+### Added
+- **Editor cwd fallback**: when an editor's title carries no path (a folder
+  window, a tab title like `Release Notes: 1.148.0`), the extractor resolves the
+  project from `/proc/<pid>/cwd` + `git rev-parse`, same as terminals. The
+  terminal and editor paths now share one `resolveFromCwd` helper.
+- Reverse-DNS editor app ids for Wayland: `com.microsoft.VSCode` and
+  `com.vscodium.codium` map to `VS Code` / `VSCodium` and classify as editors.
+- `tests/logic_test.lua` grows to 78 checks (cwd fallback through `Enrich.enrich`,
+  Wayland VS Code id, release-notes title).
+
+### Fixed
+- `Context.parseTitle`: a version-like token (`1.148.0`) is no longer mistaken
+  for a file (`looksFile` now requires a letter in a 1–5 char extension and
+  rejects names with spaces/colons). A multi-part title with no file now uses
+  the last remaining part as the project once the app suffix is dropped.
+
+### Deferred
+- `Alt+Enter` alternate action stays blocked: `DATA-CONTRACTS.md` defines no
+  alternate-action field, so there is nothing to implement against.
+
 ## [0.4.0] - M2 (Inbox capture)
 
 ### Added

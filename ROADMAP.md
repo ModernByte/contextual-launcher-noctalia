@@ -33,11 +33,14 @@ Shared milestone is modes, pins, Preview, risk levels, Context Lock and Undo
       the result view only offers Undo when the run actually has one.
 - [x] `Ctrl+Enter` run-with-preview for safe/local actions (service honours an
       explicit `forcePreview` flag; `onKey` receives `ctrl+Return` live).
+- [x] Better file extraction for editors without a title path: editor titles
+      now fall back to `/proc/<pid>/cwd` + git root (shared with terminals).
+      `parseTitle` no longer mistakes version tokens for files and handles
+      multi-part titles after dropping the app suffix. Wayland reverse-DNS ids
+      (`com.microsoft.VSCode`, `com.vscodium.codium`) are recognized.
 - [ ] `Alt+Enter` alternate action — **blocked on a contract**: the shared
       key table names it, but `DATA-CONTRACTS.md` defines no alternate-action
       field. Do not invent one; implement when the contract lands.
-- [ ] Better file extraction for editors without a title path (needs live
-      validation across editors; keep the current inference until then).
 
 Context Diff moved to M2: `docs/PRODUCT.md` §13 lists it under M2, not M1.
 Browser URL integration is not M1 scope either (an explicit integration comes

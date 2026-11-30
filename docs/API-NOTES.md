@@ -89,6 +89,18 @@ while focus is transiently lost. It is cleared on `WindowClosed` and on
 this, every snapshot taken from a panel had `application = unavailable` even
 though a window was focused.
 
+## Window titles and app ids
+
+- Wayland `app_id`s are often reverse-DNS (`com.microsoft.VSCode`,
+  `com.vscodium.codium`); classify both the short name and the reverse-DNS form.
+- `parseTitle` handles `file - project - App`, `project - App`, embedded
+  absolute paths and multi-part tab titles. A version-like token (`1.148.0`) is
+  not a file; after the app suffix is dropped, a no-file title's project is the
+  last remaining part.
+- Editors whose title carries no path (folder windows, release-notes tabs) fall
+  back to `/proc/<pid>/cwd` + `git rev-parse`, the same signal terminals use.
+  Verified live with VS Code (`com.microsoft.VSCode`, cwd = repo root).
+
 ## Context fields — what is actually available
 
 | Field | Source | Confidence | Notes |
