@@ -266,8 +266,19 @@ function M.preview(def, snap)
     lines = lines,
     included = included,
     excluded = excluded,
+    supportsUndo = def.supportsUndo == true,
     confirmLabel = def.id == "git.push" and "Push" or def.label,
   }
+end
+
+-- Risk policy: safe/local run immediately unless the user explicitly asks for
+-- a preview (Ctrl+Enter). Everything that mutates or leaves the machine always
+-- previews. This is pure so the QA harness can check it without the host.
+function M.needsPreview(def, forcePreview)
+  if forcePreview == true then return true end
+  return def.riskLevel == "modify"
+    or def.riskLevel == "external"
+    or def.riskLevel == "critical"
 end
 
 local function finish(done, result)

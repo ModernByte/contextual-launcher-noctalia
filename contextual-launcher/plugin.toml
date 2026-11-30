@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.1.1"
+version      = "0.2.0"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"
@@ -48,7 +48,7 @@ keyboard_focus          = "exclusive"
 dismiss_on_outside_click = true
 capture_keys            = [
   "Up", "Down", "Return", "Tab",
-  "ctrl+k", "ctrl+r", "ctrl+l", "ctrl+p",
+  "ctrl+k", "ctrl+r", "ctrl+l", "ctrl+p", "ctrl+Return",
   "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4", "ctrl+5",
 ]
 

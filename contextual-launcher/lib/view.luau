@@ -281,6 +281,14 @@ local function runBlock(ctx)
     })
   end
 
+  if run.mode == "preview" and run.supportsUndo == false then
+    rows[#rows + 1] = ui.label({
+      text = "Cannot undo",
+      fontSize = 10,
+      color = "on_surface/0.55",
+    })
+  end
+
   local buttons = {}
   if run.mode == "preview" then
     buttons[#buttons + 1] = ui.button({
@@ -312,8 +320,8 @@ end
 
 local function footer()
   local hints = {
-    "↑↓ move", "Enter run", "Tab context", "Ctrl+K search",
-    "Ctrl+R refresh", "Ctrl+L lock", "Ctrl+P pin",
+    "↑↓ move", "Enter run", "Ctrl+Enter preview", "Tab context",
+    "Ctrl+K search", "Ctrl+R refresh", "Ctrl+L lock", "Ctrl+P pin/unpin",
   }
   local children = {}
   for _, hint in ipairs(hints) do

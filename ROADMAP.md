@@ -20,18 +20,33 @@ does not exist in the shared spec.
 - [x] Unavailable/degraded fallback and `Context limited` status.
 - [x] Bar indicator that only summons; panel/widget/README agent scaffolding.
 
-## M1 — modes and safety polish
+## M1 — pins, preview polish, undo
 
-- [ ] Context Diff against the previous snapshot in the same project.
-- [ ] Pins UI (pin/unpin from the panel, visible slot management).
-- [ ] Undo surfacing: disable the button when `supportsUndo` is false and show
-      `Cannot undo` in the preview.
-- [ ] `Ctrl+Enter` run-with-preview, `Alt+Enter` alternate action.
-- [ ] Better file extraction for editors without a title path.
-- [ ] Browser URL integration (an explicit integration, not a guess).
+Shared milestone is modes, pins, Preview, risk levels, Context Lock and Undo
+(`docs/PRODUCT.md` §13).
+
+- [x] Pins UI (inline, per UX-SPEC section order): pinned candidates sort
+      first in Quick/Command, carry a pin glyph and their `Ctrl+N` slot, and
+      `Ctrl+P` toggles pin/unpin. Slots persist atomically. No extra Context
+      Mode section is added (the shared spec fixes that section order).
+- [x] Undo surfacing: preview shows `Cannot undo` when `supportsUndo` is false;
+      the result view only offers Undo when the run actually has one.
+- [x] `Ctrl+Enter` run-with-preview for safe/local actions (service honours an
+      explicit `forcePreview` flag; `onKey` receives `ctrl+Return` live).
+- [ ] `Alt+Enter` alternate action — **blocked on a contract**: the shared
+      key table names it, but `DATA-CONTRACTS.md` defines no alternate-action
+      field. Do not invent one; implement when the contract lands.
+- [ ] Better file extraction for editors without a title path (needs live
+      validation across editors; keep the current inference until then).
+
+Context Diff moved to M2: `docs/PRODUCT.md` §13 lists it under M2, not M1.
+Browser URL integration is not M1 scope either (an explicit integration comes
+with the M4 integration API).
 
 ## M2 — situations, not commands
 
+- [ ] Context Diff against the previous snapshot in the same project (shared
+      milestone M2).
 - [ ] Inbox capture (`Capture to Inbox` as Modify with preview).
 - [ ] Situation history (project/file/url ring buffer, local, clearable).
 - [ ] Context Timeline.

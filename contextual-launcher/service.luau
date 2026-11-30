@@ -419,7 +419,7 @@ local function runNow(def, snap, runId)
   end)
 end
 
-executeAction = function(actionId, snapshotId)
+executeAction = function(actionId, snapshotId, forcePreview)
   if session == nil then
     publishRun({
       mode = "error",
@@ -474,7 +474,7 @@ executeAction = function(actionId, snapshotId)
 
   local runId = "run-" .. tostring(noctalia.nowMs()) .. "-" .. tostring(nextSeq())
 
-  if def.riskLevel == "modify" or def.riskLevel == "external" or def.riskLevel == "critical" then
+  if Actions.needsPreview(def, forcePreview) then
     local preview = Actions.preview(def, session.snapshot)
     pendingRun = { runId = runId, actionId = def.id, def = def, snap = session.snapshot }
     publishRun({
@@ -486,6 +486,7 @@ executeAction = function(actionId, snapshotId)
       lines = preview.lines,
       included = preview.included,
       excluded = preview.excluded,
+      supportsUndo = preview.supportsUndo,
       confirmLabel = preview.confirmLabel,
     })
     return
@@ -574,7 +575,7 @@ noctalia.state.watch(COMMAND, function(cmd)
   elseif action == "unlock" then
     unlockSnapshot()
   elseif action == "execute" then
-    executeAction(cmd.actionId, cmd.snapshotId)
+    executeAction(cmd.actionId, cmd.snapshotId, cmd.forcePreview)
   elseif action == "confirm" then
     confirmRun(cmd.runId)
   elseif action == "cancelRun" then

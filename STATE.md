@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.1.1` |
-| Фаза | MVP |
-| Ветка | `feat/mvp-noctalia` |
+| Плагин | `0.2.0` |
+| Фаза | M1 |
+| Ветка | `feat/m1-pins-undo-preview` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `widget` (indicator) |
@@ -15,34 +15,44 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | MVP: snapshot, registry, Quick/Command/Context, risk preview, lock/pins | done | `feat/mvp-noctalia` |
-| reviewer | isolation / API / invariants review | done | `feat/mvp-noctalia` |
-| qa | live enable + lint + panel smoke + logic harness | done | `feat/mvp-noctalia` |
+| implementer | M1: pins inline, Undo surfacing, `Ctrl+Enter` run-with-preview, roadmap alignment | done | `feat/m1-pins-undo-preview` |
+| reviewer | invariants / spec-order / API review | done | `feat/m1-pins-undo-preview` |
+| qa | lint + harness + live keyboard (wtype) | done | `feat/m1-pins-undo-preview` |
 
 ## Implemented
 
 - `contextual-launcher/service.luau` — compositor subscription, live context,
   frozen session snapshot, scoring, action execution, preview/confirm, undo,
-  lock persistence, pins, status.
+  lock persistence, pins, status; `executeAction(..., forcePreview)` for
+  `Ctrl+Enter`.
 - `contextual-launcher/panel.luau` + `lib/view.luau` — one palette with Quick,
-  Command and Context modes, preview/result views, keyboard paths.
+  Command and Context modes, preview/result views, `Ctrl+Enter` preview,
+  `Ctrl+P` pin/unpin, keyboard paths.
 - `contextual-launcher/widget.luau` — ambient project + confidence indicator;
   click summons the palette, right click refreshes live context.
 - `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing.
 - `lib/compositor.luau` — niri + Hyprland event reducer.
 - `lib/enrich.luau` — terminal cwd, git root, project-name and file resolution.
-- `lib/actions.luau` — Action Registry, risk levels, previews, execution.
+- `lib/actions.luau` — Action Registry, risk levels, previews, execution,
+  `needsPreview(def, forcePreview)` risk policy.
 - `lib/score.luau` — ranking, Quick cap, pinned shortcuts.
 - `lib/search.luau` — alias + fuzzy filtering.
 - `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`.
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
+- `tests/logic_test.lua` — 35 pure-logic checks.
 
 ## Decisions
 
 - The palette is a `[[panel]]`, not a `[[layer]]`: layers have no `onKey`;
   a panel with `capture_keys` is the only keyboard-first surface on Noctalia.
 - `plugin_api = 54` because `noctalia.compositor.subscribe` is required.
+- Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
+  `UX-SPEC.md` fixes the Context Mode section order and does not include pins,
+  so no extra section is added.
+- `Alt+Enter` (alternate action) is blocked on a contract:
+  `DATA-CONTRACTS.md` has no alternate-action field. Do not invent one.
+- Context Diff is M2 per the shared `PRODUCT.md` §13, not M1.
 - URL context comes only from the clipboard until a browser integration exists;
   it is marked `inferred`.
 - `selection` is always `unavailable` (no host API).
@@ -53,42 +63,50 @@
 
 - `noctalia plugins lint contextual-launcher` → `0 errors, 0 warnings`.
 - Live enable: 3 entries loaded, service started, niri stream connected.
-- Panel opens and renders without unknown-prop warnings.
-- Hot reload of `service.luau`, `panel.luau` and `lib/*.luau` applies cleanly.
-- Live smoke: panel opens and closes via the service IPC with **0 ui-tree
-  warnings** (after the `fontWeight` fix).
+- Live keyboard (wtype, real Wayland input): `Down`, `Return` and `ctrl+Return`
+  reach `onKey` while the search field is focused; `onSubmit` does not fire.
+- Live pin: `Ctrl+P` on the first Quick row persisted
+  `{"terminal.open": 1}` to `pins.json`.
+- Live smoke: panel opens, switches to Context Mode and closes with **0 ui-tree
+  warnings**.
+- Hot reload of entries and loaded `lib/*.luau` applies cleanly.
 - Lock writes/removes `locked.json` under the plugin data dir.
 - Pure-logic harness (`tests/logic_test.lua`): title parsing, remote
   normalization, niri reducer, candidates, Quick cap, pin stability, header
   confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
-  fallback — 30/30 pass.
+  fallback, risk policy, preview/undo contract — **35/35 pass**.
 
-## Reviewer findings (0.1.0)
+## Reviewer findings
 
-All fixed before commit:
+Fixed in 0.1.x:
 
-- **Reducersync** (`lib/compositor.luau`): `WindowFocusChanged` left the old
+- **Reducer sync** (`lib/compositor.luau`): `WindowFocusChanged` left the old
   window's `is_focused` flag set, so the `focusedWindow()` fallback returned an
   unfocused window as the live context. Flags are now reconciled with the id.
-- **Enter activation** (`panel.luau`, `lib/view.luau`): a focused search input
-  owns Enter, so row activation/confirmation now also runs through
-  `onSubmit`; `onKey("Return")` stays as a fallback.
 - **Critical confirm** (`panel.luau`): Enter no longer confirms a `critical`
   action; those require the primary button (UX-SPEC “Preview and confirm”).
-- **Theme tokens** (`lib/view.luau`): the transparent row fill is now the
-  default fill instead of a literal `#00000000` (invariant 12).
+- **Theme tokens** (`lib/view.luau`): the transparent row fill is the default
+  fill instead of a literal `#00000000` (invariant 12).
+- **Label weight** (`lib/view.luau`, 0.1.1): `fontWeight = "regular"` is not a
+  valid Noctalia token and warned on every render; unselected rows leave the
+  weight unset.
 - **Doc drift**: `docs/PRODUCT-MAPPING.md`, the `noctalia-plugin` skill and
   `README.md` now name the real channels (`contextual/session`,
   `contextual/command`) and the real entry set.
-- **Label weight** (`lib/view.luau`, 0.1.1): `fontWeight = "regular"` is not a
-  valid Noctalia token and warned on every render; unselected rows now leave the
-  weight unset.
+- **Spec drift**: `ROADMAP.md` moved Context Diff to M2 and does not silently
+  re-scope `Alt+Enter` / browser integration.
+
+Corrected assumption (0.2.0): an earlier pass believed a focused input owned
+Enter and routed activation only through `onSubmit`. Live `wtype` testing shows
+declared `capture_keys` win: `Return`/`ctrl+Return` arrive in `onKey`.
+`onSubmit` stays as a defensive fallback.
 
 ## Next
 
-1. QA: pin/unpin + search via keyboard, lock/refresh matrix, degraded fallback,
-   agent-less action hiding, multi-monitor (needs a live desktop session).
-2. M1: Context Mode diff, pins UI, Undo surfacing, `Cannot undo` copy,
-   `Ctrl+Enter` run-with-preview, browser URL integration.
-3. M2: Inbox, Timeline, workflow runs (progress/cancel/retry-step).
-4. M3: Action Memory, intent search, Task Handoff.
+1. Merge this PR, tag `v0.2.0`, sync `STATE.md`.
+2. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
+   multi-monitor, `Ctrl+1..5` stable after re-ranking.
+3. M2: Context Diff, Inbox, situation history, Timeline, workflow runs
+   (progress / cancel / retry-step).
+4. M1 leftovers: `Alt+Enter` when a contract exists; better file extraction
+   for editors without a title path (needs live validation).

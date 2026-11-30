@@ -104,10 +104,12 @@ command, branch and remote and lists included/excluded data before running.
 - `ui.input` is uncontrolled: `value` seeds the field once. The panel keeps a
   stable `key` so typing survives re-renders, and bumps the key only when it
   wants to clear the field (`onOpen`, `Ctrl+K`).
-- A focused `ui.input` owns Enter: while the search field has focus, the rows
-  are activated through the input's `onSubmit` handler, not through
-  `onKey("Return")`. `panel.luau` handles both paths so Enter works whether or
-  not the input has focus.
+- A focused `ui.input` owns plain printable keys, but **declared `capture_keys`
+  still win**: `Return` and `ctrl+Return` reach `onKey` while the search field
+  has focus, and `onSubmit` does not fire (verified live with `wtype`).
+  `panel.luau` keeps an `onSubmit` handler as a fallback for hosts that deliver
+  Enter as a submit instead. Chord spelling is the key name from the manifest:
+  `Return`, `ctrl+Return` (not `enter` / `ctrl+enter`).
 - `ui.label` accepts `fontWeight` from `thin` to `heavy`; `"regular"` is **not**
   a valid token and logs `unknown fontWeight 'regular'`. Leave the prop unset for
   the default weight and use only `"bold"`/`"semibold"` for emphasis.
