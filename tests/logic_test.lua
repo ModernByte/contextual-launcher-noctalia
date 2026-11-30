@@ -61,6 +61,7 @@ end
 
 local Context = require("./lib/context.luau")
 local Compositor = require("./lib/compositor.luau")
+local Actions = require("./lib/actions.luau")
 local Score = require("./lib/score.luau")
 local Search = require("./lib/search.luau")
 
@@ -151,6 +152,15 @@ for _, candidate in ipairs(emptyCandidates) do
   if candidate.actionId == "terminal.open" then universal = true end
 end
 check("score: universal on empty context", universal, universal)
+
+-- actions: risk policy and preview/undo contract
+eq("risk: external previews", Actions.needsPreview(Actions.get("git.push"), false), true)
+eq("risk: safe runs immediately", Actions.needsPreview(Actions.get("terminal.open"), false), false)
+eq("risk: Ctrl+Enter forces preview", Actions.needsPreview(Actions.get("terminal.open"), true), true)
+eq("preview: push cannot undo",
+   Actions.preview(Actions.get("git.push"), snapshot).supportsUndo, false)
+eq("preview: copy path can undo",
+   Actions.preview(Actions.get("file.copy-path"), snapshot).supportsUndo, true)
 
 -- search: alias and fuzzy
 local byAlias = Search.filter(candidates, "push")

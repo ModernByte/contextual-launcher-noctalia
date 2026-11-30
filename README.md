@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.1.1 (MVP)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.2.0 (M1)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 

@@ -5,6 +5,26 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.2.0] - M1
+
+### Added
+- `Ctrl+Enter` run-with-preview: `executeAction` accepts an explicit
+  `forcePreview` flag, the `ctrl+Return` chord is captured, and safe/local
+  actions open the same preview state instead of running immediately.
+- `Actions.needsPreview(def, forcePreview)` as a pure, testable risk policy.
+- Preview shows `Cannot undo` when the action's `supportsUndo` is false.
+- Pins hint is now `Ctrl+P pin/unpin`; pinned rows already expose their stable
+  `Ctrl+N` slot and pin glyph, and pin slots persist atomically.
+- `tests/logic_test.lua` grows to 35 checks (risk policy, preview/undo contract).
+
+### Changed
+- `ROADMAP.md` re-aligned with the shared spec: Context Diff moved from M1 to
+  M2 (`PRODUCT.md` §13), and `Alt+Enter` / browser URL integration are marked
+  deferred with their blocking reason instead of being silently re-scoped.
+- `docs/API-NOTES.md` records the live keyboard finding: declared
+  `capture_keys` (`Return`, `ctrl+Return`) reach `onKey` while the search input
+  is focused; only plain printable keys are typed into the input.
+
 ## [0.1.1] - MVP patch
 
 ### Fixed

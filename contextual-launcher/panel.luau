@@ -110,9 +110,10 @@ function onSearchChange(value)
   rerender()
 end
 
--- The focused search field owns Enter, so activation and confirmation arrive
--- here rather than through onKey. `onKey` keeps the same branches as a
--- fallback for surfaces where the input is not focused.
+-- Defensive fallback: on this host a declared `Return` is captured and reaches
+-- `onKey` even while the input is focused (only plain printable keys are typed
+-- into the input). Hosts that deliver Enter as the input's `onSubmit` instead
+-- run the same activation/confirmation logic through this handler.
 function onSearchSubmit(_value)
   if run.mode == "preview" then
     if run.riskLevel ~= "critical" then
@@ -168,6 +169,17 @@ function onKey(chord, pressed)
     rerender()
   elseif chord == "ctrl+r" then
     send("refresh")
+  elseif chord == "ctrl+Return" then
+    -- Run with preview: safe/local actions get the same preview state as risk-
+    -- gated ones, instead of executing immediately.
+    local candidate = visible()[selected]
+    if candidate and session ~= nil then
+      send("execute", {
+        actionId = candidate.actionId,
+        snapshotId = session.snapshotId,
+        forcePreview = true,
+      })
+    end
   elseif chord == "ctrl+l" then
     if session and session.locked then send("unlock") else send("lock") end
   elseif chord == "ctrl+p" then
