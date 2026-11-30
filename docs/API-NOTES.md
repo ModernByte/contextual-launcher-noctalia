@@ -108,6 +108,9 @@ command, branch and remote and lists included/excluded data before running.
   are activated through the input's `onSubmit` handler, not through
   `onKey("Return")`. `panel.luau` handles both paths so Enter works whether or
   not the input has focus.
+- `ui.label` accepts `fontWeight` from `thin` to `heavy`; `"regular"` is **not**
+  a valid token and logs `unknown fontWeight 'regular'`. Leave the prop unset for
+  the default weight and use only `"bold"`/`"semibold"` for emphasis.
 - `panel.render` must be called from `onOpen` or a callback; it is never called
   while the panel is closed (the panel entry guards on `open`).
 - Panel size is host-owned and fixed in the manifest (`660x460`). `height =
@@ -126,7 +129,10 @@ command, branch and remote and lists included/excluded data before running.
 - `Lock context` writes `locked.json` under
   `~/.local/state/noctalia/plugins/data/ModernByte/contextual-launcher/`;
   `Unlock context` removes it.
-- Hot reload of `service.luau` and `lib/*.luau` works.
+- Hot reload of `service.luau`, `panel.luau` and the loaded `lib/*.luau` works
+  (lib changes reload through the entry that requires them).
+- The pure-logic harness `tests/logic_test.lua` runs under stock Lua 5.4+ with a
+  mocked `noctalia` global: `lua tests/logic_test.lua` from the repo root.
 
 ## Known limitations (MVP)
 

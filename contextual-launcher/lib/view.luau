@@ -118,7 +118,8 @@ local function row(ctx, candidate, index)
       ui.label({
         text = candidate.label or candidate.actionId,
         fontSize = 13,
-        fontWeight = selected and "bold" or "regular",
+        -- Unset means the host default weight; "regular" is not a valid token.
+        fontWeight = selected and "bold" or nil,
         maxLines = 1,
       }),
       ui.label({

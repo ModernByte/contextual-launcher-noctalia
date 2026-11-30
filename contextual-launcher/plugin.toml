@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.1.0"
+version      = "0.1.1"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"

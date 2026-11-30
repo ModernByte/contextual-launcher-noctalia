@@ -4,7 +4,7 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.1.0` |
+| Плагин | `0.1.1` |
 | Фаза | MVP |
 | Ветка | `feat/mvp-noctalia` |
 | Каталог плагина | `contextual-launcher/` |
@@ -55,10 +55,13 @@
 - Live enable: 3 entries loaded, service started, niri stream connected.
 - Panel opens and renders without unknown-prop warnings.
 - Hot reload of `service.luau`, `panel.luau` and `lib/*.luau` applies cleanly.
+- Live smoke: panel opens and closes via the service IPC with **0 ui-tree
+  warnings** (after the `fontWeight` fix).
 - Lock writes/removes `locked.json` under the plugin data dir.
-- Pure-logic harness: title parsing, remote normalization, niri reducer,
-  candidates, Quick cap, pin stability, header confidence, alias/fuzzy search,
-  inferred-vs-verified ordering, universal fallback — 30/30 pass.
+- Pure-logic harness (`tests/logic_test.lua`): title parsing, remote
+  normalization, niri reducer, candidates, Quick cap, pin stability, header
+  confidence, alias/fuzzy search, inferred-vs-verified ordering, universal
+  fallback — 30/30 pass.
 
 ## Reviewer findings (0.1.0)
 
@@ -77,6 +80,9 @@ All fixed before commit:
 - **Doc drift**: `docs/PRODUCT-MAPPING.md`, the `noctalia-plugin` skill and
   `README.md` now name the real channels (`contextual/session`,
   `contextual/command`) and the real entry set.
+- **Label weight** (`lib/view.luau`, 0.1.1): `fontWeight = "regular"` is not a
+  valid Noctalia token and warned on every render; unselected rows now leave the
+  weight unset.
 
 ## Next
 

@@ -5,6 +5,19 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.1.1] - MVP patch
+
+### Fixed
+- `lib/view.luau`: row labels used `fontWeight = "regular"`, which Noctalia
+  rejects (`ui.label` accepts `thin`...`heavy`), producing an
+  `unknown fontWeight` warning on every render. Unselected rows now leave the
+  weight unset.
+
+### Added
+- `tests/logic_test.lua`: headless pure-logic harness (context parsing, header
+  confidence, niri reducer, ranking, pins, Quick cap, universal fallback,
+  alias/fuzzy search). Run from the repository root with `lua tests/logic_test.lua`.
+
 ## [0.1.0] - MVP
 
 ### Added

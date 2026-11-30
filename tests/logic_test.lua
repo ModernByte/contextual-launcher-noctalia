@@ -1,0 +1,163 @@
+-- Headless pure-logic harness for Contextual Launcher (Noctalia).
+--
+-- Run from the repository root:
+--   lua tests/logic_test.lua
+--
+-- It mocks only the host surface the pure modules touch, so the ranking,
+-- context parsing and compositor reducer can be checked without a live shell.
+-- Stock Lua 5.4+ is enough; the modules under test are plain Luau data code.
+
+local root = os.getenv("CL_PLUGIN_DIR") or "contextual-launcher"
+
+-- --- host mock -------------------------------------------------------------
+local fakeFuzzy = function(q, t)
+  q, t = q:lower(), t:lower()
+  if q == "" then return 0 end
+  local qi, score, streak = 1, 0, 0
+  for i = 1, #t do
+    if t:sub(i, i) == q:sub(qi, qi) then
+      qi = qi + 1; streak = streak + 1; score = score + streak
+      if qi > #q then return score end
+    else
+      streak = 0
+    end
+  end
+  return nil
+end
+
+_G.noctalia = {
+  fuzzyScore = fakeFuzzy,
+  log = function() end,
+  tr = function(key) return key end,
+}
+
+-- --- require shim ----------------------------------------------------------
+local cache = {}
+local function fileExists(path)
+  local handle = io.open(path, "rb")
+  if handle then handle:close(); return true end
+  return false
+end
+
+function require(path)
+  if cache[path] ~= nil then return cache[path] end
+  local candidates = {
+    path,
+    root .. "/" .. path,
+    root .. "/lib/" .. path:gsub("^%./", ""),
+  }
+  local chosen = nil
+  for _, candidate in ipairs(candidates) do
+    candidate = candidate:gsub("^%./", "")
+    if fileExists(candidate) then chosen = candidate; break end
+  end
+  assert(chosen, "cannot resolve require: " .. path)
+  local chunk, err = loadfile(chosen)
+  assert(chunk, err)
+  local mod = chunk()
+  cache[path] = mod
+  return mod
+end
+
+local Context = require("./lib/context.luau")
+local Compositor = require("./lib/compositor.luau")
+local Score = require("./lib/score.luau")
+local Search = require("./lib/search.luau")
+
+-- --- assertions ------------------------------------------------------------
+local pass, fail = 0, 0
+local function check(name, cond, got)
+  if cond then
+    pass = pass + 1
+  else
+    fail = fail + 1
+    print(("FAIL %-46s got=%s"):format(name, tostring(got)))
+  end
+end
+local function eq(name, a, b) check(name, a == b, a) end
+
+-- context: title parsing
+local project, file = Context.parseTitle("AuthService.cs — ModernByte — Visual Studio Code")
+eq("title: project", project, "ModernByte")
+eq("title: file", file, "AuthService.cs")
+project, file = Context.parseTitle("main.luau - myproj")
+eq("title: project (file first)", project, "myproj")
+eq("title: file (file first)", file, "main.luau")
+project, file = Context.parseTitle("/home/me/src/app/index.ts")
+eq("title: absolute project", project, "app")
+eq("title: absolute file", file, "/home/me/src/app/index.ts")
+
+-- context: remotes and urls
+eq("remote: scp form", Context.normalizeRemote("git@github.com:ModernByte/contextual-launcher.git"),
+   "https://github.com/ModernByte/contextual-launcher")
+eq("remote: https form", Context.normalizeRemote("https://gitlab.com/a/b.git"),
+   "https://gitlab.com/a/b")
+eq("remote: garbage is nil", Context.normalizeRemote("not a remote"), nil)
+eq("url: valid", Context.isUrl("https://noctalia.dev/x"), true)
+eq("url: invalid", Context.isUrl("noctalia.dev"), false)
+
+-- context: header and confidence
+local fields = Context.emptyFields()
+fields.project = Context.field("/home/me/src/ModernByte", "extractor", "verified", "git")
+fields.file = Context.field("/home/me/src/ModernByte/src/AuthService.cs", "extractor", "inferred", "window title")
+fields.application = Context.field("VS Code", "compositor", "verified", "focused window")
+local header = Context.header({ fields = fields })
+eq("header: app+file+project", header.text, "VS Code · AuthService.cs · ModernByte")
+eq("header: weakest field wins", header.confidenceState, "inferred")
+eq("header: empty", Context.header({ fields = Context.emptyFields() }).text, "No project context")
+
+-- compositor: niri reducer
+local state = Compositor.newState()
+Compositor.handle(state, "niri", "WorkspacesChanged", { workspaces = {
+  { id = 1, idx = 1, name = "web", output = "DP-1", is_active = true, is_focused = true },
+} })
+Compositor.handle(state, "niri", "WindowsChanged", { windows = {
+  { id = 10, title = "t", app_id = "code", pid = 42, is_focused = true },
+} })
+eq("niri: focused window", Compositor.focusedWindow(state).app_id, "code")
+eq("niri: focused workspace", Compositor.focusedWorkspace(state).name, "web")
+Compositor.handle(state, "niri", "WindowFocusChanged", { id = nil })
+eq("niri: focus lost", Compositor.focusedWindow(state), nil)
+Compositor.handle(state, "niri", "WindowFocusChanged", { id = 10 })
+eq("niri: focus regained", Compositor.focusedWindow(state).pid, 42)
+Compositor.reset(state)
+eq("niri: reset clears", Compositor.focusedWindow(state), nil)
+
+-- score: ranking, inferred vs verified, pins, Quick cap
+local snapshot = { fields = Context.deepCopyFields(fields), derived = Context.deriveFlags("code") }
+local candidates = Score.candidates(snapshot, {})
+check("score: has candidates", #candidates > 0, #candidates)
+-- An inferred file target sorts below verified-context peers (DATA-CONTRACTS).
+eq("score: verified peer first", candidates[1].actionId, "git.status")
+local hasFileCandidate = false
+for _, candidate in ipairs(candidates) do
+  if candidate.actionId == "file.copy-path" then
+    hasFileCandidate = true
+    eq("score: file is inferred", candidate.contextConfidence, "inferred")
+  end
+end
+check("score: file candidate present", hasFileCandidate, hasFileCandidate)
+
+local pinned = Score.candidates(snapshot, { ["terminal.open"] = 2 })
+eq("score: pin first", pinned[1].actionId, "terminal.open")
+eq("score: pin shortcut", pinned[1].stableShortcut, "Ctrl+2")
+check("score: quick <= 5", #Score.quick(candidates, 5) <= 5, #Score.quick(candidates, 5))
+
+-- universal commands survive an empty context (invariant 10)
+local emptyCandidates = Score.candidates(
+  { fields = Context.emptyFields(), derived = Context.deriveFlags(nil) }, {})
+local universal = false
+for _, candidate in ipairs(emptyCandidates) do
+  if candidate.actionId == "terminal.open" then universal = true end
+end
+check("score: universal on empty context", universal, universal)
+
+-- search: alias and fuzzy
+local byAlias = Search.filter(candidates, "push")
+check("search: alias", #byAlias >= 1 and byAlias[1].actionId == "git.push", #byAlias)
+local byFuzzy = Search.filter(candidates, "stt")
+check("search: fuzzy", #byFuzzy >= 1 and byFuzzy[1].actionId == "git.status", #byFuzzy)
+eq("search: no match", #Search.filter(candidates, "zzzz"), 0)
+
+print(("\n%d passed, %d failed"):format(pass, fail))
+os.exit(fail == 0 and 0 or 1)
