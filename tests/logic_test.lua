@@ -385,5 +385,81 @@ local doneRun = Workflow.newRun(reviewDef, snapshot.id, "wf-3")
 doneRun.stepIndex = 3
 eq("wf: exhausted run", Workflow.current(doneRun), nil)
 
+-- action memory: scoped, bounded, resettable, never moves pins
+local Memory = require("./lib/memory.luau")
+local memorySnap = {
+  fields = {
+    application = Context.field("VS Code", "compositor", "verified", "focused window"),
+    project = Context.field("/home/me/src/ModernByte", "extractor", "verified", "git"),
+  },
+}
+eq("mem: empty bonus", Memory.bonus(Memory.empty(), memorySnap, "git.status"), 0)
+eq("mem: two scopes", #Memory.scopeKeys(memorySnap), 2)
+local mem = Memory.empty()
+mem = Memory.record(mem, memorySnap, "git.status", 100)
+eq("mem: count after one", Memory.count(mem, memorySnap, "git.status"), 2) -- app + project
+eq("mem: bonus one run", Memory.bonus(mem, memorySnap, "git.status"), 2)
+mem = Memory.record(mem, memorySnap, "git.status", 200)
+mem = Memory.record(mem, memorySnap, "git.status", 300)
+eq("mem: bonus capped per scope", Memory.bonus(mem, memorySnap, "git.status"), 6)
+for i = 1, 10 do mem = Memory.record(mem, memorySnap, "git.status", 300 + i) end
+eq("mem: bonus ceiling", Memory.bonus(mem, memorySnap, "git.status"), Memory.MAX_BONUS)
+eq("mem: unknown action", Memory.bonus(mem, memorySnap, "url.open"), 0)
+
+-- scoping: another app/project must not inherit this memory
+local otherSnap = {
+  fields = {
+    application = Context.field("Google Chrome", "compositor", "verified", "focused window"),
+    project = Context.field("/home/me/src/other", "extractor", "verified", "git"),
+  },
+}
+eq("mem: other app isolated", Memory.bonus(mem, otherSnap, "git.status"), 0)
+local noProjectSnap = { fields = { application = Context.field("VS Code", "compositor", "verified", "x") } }
+eq("mem: app scope only", Memory.bonus(mem, noProjectSnap, "git.status"), Memory.PER_SCOPE_CAP)
+
+-- memory is a nudge, not a shortcut: pins keep their slots and order
+local memCandidates = Score.candidates(snapshot, { ["terminal.open"] = 1 }, mem)
+eq("mem: pin still first", memCandidates[1].actionId, "terminal.open")
+eq("mem: pin shortcut kept", memCandidates[1].stableShortcut, "Ctrl+1")
+local statusCandidate = nil
+for _, c in ipairs(memCandidates) do
+  if c.actionId == "git.status" then statusCandidate = c end
+end
+check("mem: remembered flag", statusCandidate ~= nil and statusCandidate.remembered == true,
+  statusCandidate and statusCandidate.remembered)
+check("mem: reason states memory", statusCandidate.matchReason:find("used often here", 1, true) ~= nil,
+  statusCandidate.matchReason)
+check("mem: bonus below a pin", statusCandidate.score < memCandidates[1].score, statusCandidate.score)
+
+-- bounds and reset
+local big = Memory.empty()
+for i = 1, 60 do
+  big = Memory.record(big, { fields = { application = Context.field("App" .. i, "compositor", "verified", "x") } }, "url.open", i)
+end
+check("mem: scopes bounded", Memory.size(big) <= Memory.MAX_SCOPES, Memory.size(big))
+local oneScope = Memory.record(Memory.empty(), memorySnap, "url.open", 1)
+for i = 1, 30 do oneScope = Memory.record(oneScope, memorySnap, "action." .. i, i + 1) end
+local kept = 0
+for _ in pairs(oneScope.scopes["app:VS Code"] or {}) do kept = kept + 1 end
+check("mem: actions bounded", kept <= Memory.MAX_ACTIONS, kept)
+eq("mem: reset empties", Memory.size(Memory.empty()), 0)
+eq("mem: trackable action", Memory.trackable("git.status"), true)
+eq("mem: meta not tracked", Memory.trackable("context.lock"), false)
+eq("mem: reset not tracked", Memory.trackable("memory.reset"), false)
+eq("mem: sanitize garbage", Memory.size(Memory.sanitize("nope")), 0)
+
+-- the reset command is a real, searchable, non-Quick action
+local resetDef = Actions.get("memory.reset")
+check("mem: reset def exists", resetDef ~= nil, resetDef)
+eq("mem: reset is local", resetDef.riskLevel, "local")
+eq("mem: reset never previews", Actions.needsPreview(resetDef, false), false)
+local resetMatches = Search.filter(memCandidates, "reset memory")
+check("mem: reset searchable", #resetMatches >= 1 and resetMatches[1].actionId == "memory.reset", #resetMatches)
+local quickHasReset = false
+for _, c in ipairs(Score.quick(memCandidates, 5)) do
+  if c.actionId == "memory.reset" then quickHasReset = true end
+end
+eq("mem: reset not in quick", quickHasReset, false)
+
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

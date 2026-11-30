@@ -6,6 +6,7 @@
 local Context = require("./context.luau")
 local Actions = require("./actions.luau")
 local Workflow = require("./workflow.luau")
+local Memory = require("./memory.luau")
 
 local M = {}
 
@@ -18,7 +19,7 @@ local function appMatches(def, derived)
   return false
 end
 
-function M.candidates(snap, pins)
+function M.candidates(snap, pins, memory)
   local out = {}
   pins = pins or {}
 
@@ -38,6 +39,10 @@ function M.candidates(snap, pins)
       if appMatches(def, snap.derived) then score = score + 25 end
       if confidence == "inferred" then score = score - 10 end
 
+      -- Action Memory: a small, scoped nudge that never touches pins (+1000).
+      local bonus = Memory.bonus(memory, snap, def.id)
+      if bonus > 0 then score = score + bonus end
+
       local slot = pins[def.id]
       if slot then score = score + 1000 end
 
@@ -51,9 +56,11 @@ function M.candidates(snap, pins)
         riskLevel = def.riskLevel,
         score = score,
         contextConfidence = confidence,
-        matchReason = Actions.reason(def, snap),
+        matchReason = bonus > 0 and (Actions.reason(def, snap) .. " · used often here")
+          or Actions.reason(def, snap),
         pinned = slot ~= nil,
         stableShortcut = slot and ("Ctrl+" .. tostring(slot)) or nil,
+        remembered = bonus > 0,
       }
     end
   end
@@ -109,7 +116,10 @@ function M.quick(cands, limit)
     if #out >= limit then break end
     -- Workflows live in Command Mode (UX-SPEC "Command Mode": actions,
     -- workflows, pinned, then universal commands). Quick stays ≤ 5 actions.
-    if candidate.contextConfidence ~= "unavailable" and candidate.kind ~= "workflow" then
+    -- Maintenance commands (Action Memory reset) are search-only as well.
+    if candidate.contextConfidence ~= "unavailable"
+      and candidate.kind ~= "workflow"
+      and candidate.category ~= "memory" then
       out[#out + 1] = candidate
     end
   end

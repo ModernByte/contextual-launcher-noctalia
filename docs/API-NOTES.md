@@ -190,6 +190,11 @@ command, branch and remote and lists included/excluded data before running.
   `modify` and stops for the per-step confirmation.
 - A failed step keeps the run alive so `Retry step` re-runs only that step; the
   other steps keep their status and output.
+- Action Memory lives in `memory.json` (atomic) under the plugin data dir,
+  scoped by `app:<name>` and `project:<path>`, bounded to 40 scopes × 12
+  actions. It adds at most `+8` to a candidate score, so a pin (`+1000`) can
+  never be displaced. `memory.reset` removes the file in one action; it is
+  search-only and never appears in Quick.
 
 ## Known limitations
 

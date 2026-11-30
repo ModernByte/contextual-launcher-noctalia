@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.8.0` |
-| Фаза | M2 — завершена |
-| Ветка | `feat/m2e-workflows` |
+| Плагин | `0.9.0` |
+| Фаза | M3 — Action Memory готов |
+| Ветка | `feat/m3a-action-memory` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M2e: built-in workflows, workflow engine, step timeline | done | `feat/m2e-workflows` |
-| reviewer | риск на шаг, изоляция UI, honest cancel, retry одного шага | done | `feat/m2e-workflows` |
-| qa | lint + harness (106) + live: success / risk gate / cancel / retry | done | `feat/m2e-workflows` |
+| implementer | M3a: Action Memory (scoped, bounded, resettable) | done | `feat/m3a-action-memory` |
+| reviewer | пины не двигаются, приватность, границы файла | done | `feat/m3a-action-memory` |
+| qa | lint + harness (132) + live: запись/рост/reset | done | `feat/m3a-action-memory` |
 
 ## Implemented
 
@@ -42,6 +42,8 @@
   stat / diff / inbox capture).
 - `lib/workflow.luau` — built-in workflow definitions (data), run creation,
   current step, per-step risk gating.
+- `lib/memory.luau` — Action Memory: scoped keys (`app:` / `project:`), bounded
+  record/trim/sanitize, score bonus, `trackable` policy.
 - `lib/score.luau` — ranking, Quick cap (actions only), pinned shortcuts,
   workflow candidates for Command Mode.
 - `lib/search.luau` — alias + fuzzy filtering.
@@ -55,7 +57,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json`.
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 106 pure-logic checks.
+- `tests/logic_test.lua` — 132 pure-logic checks.
 
 ## Decisions
 
@@ -86,6 +88,13 @@
   running command is not killed, so its step is marked cancelled on return.
 - A failed step keeps the run alive so `Retry step` re-runs only that step.
 - Workflows are Command Mode candidates only; Quick Mode stays ≤ 5 actions.
+- Action Memory is scoped per `application` and per `project`; there is no
+  global counter, so a habit learned in one app cannot leak into another.
+- Memory contributes at most `+8` to a score while a pin contributes `+1000`,
+  so memory can reorder the dynamic list but never move a `Ctrl+N` slot.
+- Memory stores ids and scope keys only; meta commands (`context.*`,
+  `memory.*`) are not remembered, and only successful runs are recorded.
+- `memory.reset` is a maintenance command: searchable, never in Quick.
 - Pins address action definitions, so `Ctrl+P` is ignored on a workflow row.
 - `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
@@ -145,6 +154,16 @@
 - Live keyboard chords in the workflow view were exercised through IPC
   (`workflowConfirm` / `workflowCancel` / `workflowRetry`); the panel binds the
   same commands to `Enter` / `Tab`.
+- Live Action Memory: four successful `git.status` runs in the noctalia repo
+  wrote `memory.json` with `app:Alacritty` and `project:…/noctalia` scopes
+  (`n = 5` after repeated runs); a fresh summon rendered `Git status — Detected
+  project: noctalia · used often here` above its unremembered neighbours, with
+  the pinned `Ctrl+1` row still first and **0 ui-tree warnings**.
+- Live reset: `memory.reset` over IPC removed `memory.json`, the reason line
+  lost `used often here` and the list returned to the base order.
+- Harness additions: memory scoping (app vs project vs other app), per-scope cap,
+  ceiling, bounds (scopes/actions), reset, `trackable` policy, pins untouched,
+  reset command searchable and absent from Quick — **132/132 pass**.
 
 ## Reviewer findings
 
@@ -190,9 +209,10 @@ Fixed in 0.8.0:
 
 ## Next
 
-1. Merge this PR, tag `v0.8.0`, sync `STATE.md`.
-2. M3 starts with Action Memory (local, resettable) — preview/risk levels are
-   complete, so the M3 guardrail is satisfied.
-3. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
+1. Merge this PR, tag `v0.9.0`, sync `STATE.md`.
+2. M3 continues: intent search (weak match shows candidates, never auto-runs).
+3. Then Task Handoff (External preview, included/excluded) and agent rows
+   hidden when no agent is configured.
+4. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
-4. `Alt+Enter` only when a contract exists.
+5. `Alt+Enter` only when a contract exists.

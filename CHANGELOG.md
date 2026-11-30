@@ -5,6 +5,29 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.9.0] - M3 (Action Memory)
+
+### Added
+- **Action Memory** (`lib/memory.luau`): an action the user repeatedly runs in
+  the same application or project rises inside the dynamic list
+  (`PRODUCT.md` §8). Memory is scoped per app and per project — never a global
+  smear — stored on device in `memory.json` (atomic, bounded to 40 scopes ×
+  12 actions) and capped at +8 score, so it can never move a pinned slot
+  (`Ctrl+N` stays where it is).
+- `Reset action memory` (`memory.reset`): one local command that forgets the
+  usage data and re-ranks immediately. It is searchable in Command Mode and
+  never listed in Quick.
+- A remembered row says so: the reason line gains `· used often here`, so the
+  ranking change is visible instead of magic.
+
+### Notes
+- Only action ids and scope keys (`app:<name>`, `project:<path>`) are stored;
+  no payload, clipboard or selection is written.
+- Meta commands (`context.*`, `memory.*`) are never remembered, and only
+  actions that actually succeeded are recorded.
+- The candidate contract is unchanged: `ActionCandidate` gains no required
+  field; the extra `remembered` flag is additive for the view.
+
 ## [0.8.0] - M2 (Built-in workflow runs)
 
 ### Added
