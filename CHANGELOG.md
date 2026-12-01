@@ -5,6 +5,46 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.12.0] - M4 (Action Packs) and terminal context
+
+### Added
+- **Local Action Packs** (`lib/packs.luau`, M4): `packs.json` in the plugin
+  data dir registers actions and workflows from data. A pack is never code.
+  Ids are namespaced `pack.<pack>.<local>`, so a pack cannot shadow a core
+  action or another pack; collisions are dropped.
+- **Risk floors and bounds**: a pack command is at least `modify` (it runs a
+  process) and can declare a higher level but never a lower one. Workflow risk
+  is computed as the max of its steps. Limits: 8 packs, 40 actions, 10
+  workflows, 8 steps, 16 args, 1 KB per arg.
+- **argv-only commands**: a pack command is an argv array, never a shell
+  string, so there is no interpolation; `terminal = true` opens a terminal,
+  otherwise output is captured like `git status`.
+- **`packs.reload`** re-reads `packs.json` and re-registers definitions. It is
+  a maintenance command: searchable, never a Quick row, never remembered.
+- **CI** (`.github/workflows/tests.yml`): the pure-logic harness runs on every
+  push and pull request.
+
+### Fixed
+- **Terminal project context** (`lib/enrich.luau`, `lib/context.luau`): the
+  launcher read the emulator's own cwd, so Ghostty and Kitty (single-process
+  emulators whose shell is a child of a worker thread) never resolved the
+  project after `cd`. It now walks the window's process tree and resolves the
+  shell's cwd, and uses a directory carried by the window title first, because
+  that is per-window when one process hosts several windows. A title that names
+  a file is not treated as a directory; a non-repo title falls back to the shell
+  tree, then to the emulator cwd. Verified live on Kitty, Ghostty and Alacritty.
+
+### Notes
+- The `AgentProvider` contract is documented in `shared/DATA-CONTRACTS.md`.
+  Dispatch is **not** implemented: the clipboard is still the only handoff
+  backend, and the result says `Task Handoff copied`, never `sent`.
+- `ROADMAP.md` marks M4 packs / SDK format / community workflows as done and
+  keeps the provider dispatch as the remaining open item; `README.md` now
+  separates *Implemented* from *Backlog* instead of mixing both.
+- IPC `execute` cannot bypass confirmation: it calls `executeAction` without
+  `forcePreview`, `needsPreview` always previews `external` / `critical`, and
+  only the palette's `confirm` command (matching `runId`) can run it.
+
 ## [0.11.0] - M3 (Task Handoff)
 
 ### Added

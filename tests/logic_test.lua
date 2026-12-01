@@ -36,6 +36,10 @@ _G.noctalia = {
   end,
   clipboardText = function() return nil end,
   copyToClipboard = function() return true end,
+  expandPath = function(path)
+    if path == nil then return nil end
+    return (tostring(path):gsub("^~", "/home/me"))
+  end,
 }
 
 -- --- require shim ----------------------------------------------------------
@@ -118,6 +122,13 @@ eq("title: app suffix release notes file", file, nil)
 eq("app: wayland VS Code name", Context.appDisplayName("com.microsoft.VSCode"), "VS Code")
 eq("app: wayland VS Code is editor", Context.deriveFlags("com.microsoft.VSCode").isEditor, true)
 
+-- Terminal titles carry the shell's directory, not a file name.
+eq("terminal title: home path", Context.parseTitleDir("~/DEV/app - fish"), "~/DEV/app")
+eq("terminal title: absolute path", Context.parseTitleDir("user@host: /srv/app"), "/srv/app")
+eq("terminal title: bare app name", Context.parseTitleDir("Ghostty"), nil)
+eq("terminal title: empty", Context.parseTitleDir(nil), nil)
+eq("terminal title: prose is not a path", Context.parseTitleDir("PR / review needed"), nil)
+
 -- context: remotes and urls
 eq("remote: scp form", Context.normalizeRemote("git@github.com:ModernByte/contextual-launcher.git"),
    "https://github.com/ModernByte/contextual-launcher")
@@ -189,6 +200,91 @@ local untitledDone = false
 Enrich.enrich(untitledEditor, Enrich.newCache(), function() untitledDone = true end)
 eq("enrich: untitled done", untitledDone, true)
 eq("enrich: untitled project", untitledEditor.project.value, "/home/me/DEV/contextual-launcher")
+
+-- Terminals: the emulator's cwd is not the shell's cwd. Ghostty/Kitty are
+-- single-process and the shell is a child of a worker thread, so the window
+-- pid's own cwd stays on the launch directory.
+local REPO = "/home/me/DEV/contextual-launcher"
+local REPO2 = "/home/me/src/other"
+local gitRoots = { [REPO] = REPO, [REPO2] = REPO2, [REPO .. "/noctalia"] = REPO }
+local tree = { ["295233"] = "/home/me", ["295270"] = REPO }
+local psOutput = " 295233 937\n 295270 295233\n"
+local psCalls = 0
+
+local function mockTerminal()
+  noctalia.runAsync = function(argv, cb)
+    if argv[1] == "ps" then
+      psCalls = psCalls + 1
+      cb({ exitCode = 0, stdout = psOutput, stderr = "" })
+    elseif argv[1] == "readlink" then
+      local pid = argv[2]:match("/proc/(%d+)/cwd")
+      local cwd = tree[pid]
+      cb({ exitCode = cwd and 0 or 1, stdout = (cwd or "") .. "\n", stderr = "" })
+    elseif argv[1] == "git" and argv[4] == "rev-parse" then
+      local root = gitRoots[argv[3]]
+      cb({ exitCode = root and 0 or 1, stdout = root and (root .. "\n") or "", stderr = "" })
+    else
+      cb({ exitCode = 1, stdout = "", stderr = "" })
+    end
+  end
+end
+
+local function terminalFields(class, title, pid)
+  local f = Context.emptyFields()
+  f.class = Context.field(class, "compositor", "verified", "focused window")
+  if title ~= nil then
+    f.title = Context.field(title, "compositor", "verified", "focused window")
+  end
+  f.pid = Context.field(pid, "compositor", "verified", "focused window")
+  return f
+end
+
+mockTerminal()
+psCalls = 0
+local ghostty = terminalFields("com.mitchellh.ghostty", "Ghostty", 295233)
+local ghosttyDone = false
+Enrich.enrich(ghostty, Enrich.newCache(), function() ghosttyDone = true end)
+eq("terminal: done", ghosttyDone, true)
+eq("terminal: shell cwd beats emulator cwd", ghostty.project.value, REPO)
+eq("terminal: shell reason", ghostty.project.reason, "shell cwd + git")
+eq("terminal: tree walked", psCalls, 1)
+
+-- A title that carries the directory is per-window: the only precise signal
+-- when one process hosts several windows.
+psCalls = 0
+local titled = terminalFields("kitty", "~/DEV/contextual-launcher/noctalia - fish", 4244)
+Enrich.enrich(titled, Enrich.newCache(), function() end)
+eq("terminal: title path", titled.project.value, REPO)
+eq("terminal: title reason", titled.project.reason, "terminal title + git")
+eq("terminal: title skips ps", psCalls, 0)
+
+-- A title path that is not a repository falls back to the shell tree.
+psCalls = 0
+local notRepo = terminalFields("kitty", "~/tmp - fish", 295233)
+Enrich.enrich(notRepo, Enrich.newCache(), function() end)
+eq("terminal: non-repo title falls back", notRepo.project.value, REPO)
+eq("terminal: non-repo title reason", notRepo.project.reason, "shell cwd + git")
+
+-- A file in the title is not a directory: `git -C <file>` fails, no guessing.
+local fileTitle = terminalFields("Alacritty", "~/DEV/contextual-launcher/README.md - nvim", 295233)
+Enrich.enrich(fileTitle, Enrich.newCache(), function() end)
+eq("terminal: file title falls back", fileTitle.project.value, REPO)
+
+-- The shell wins even when the emulator's own cwd is a repository.
+tree["295233"] = REPO
+tree["295270"] = REPO2
+local moved = terminalFields("com.mitchellh.ghostty", "Ghostty", 295233)
+Enrich.enrich(moved, Enrich.newCache(), function() end)
+eq("terminal: user cd wins", moved.project.value, REPO2)
+
+-- No descendants: keep the emulator cwd fallback (terminal started in a repo).
+tree["295233"] = REPO
+psOutput = ""
+local noTree = terminalFields("com.mitchellh.ghostty", "Ghostty", 295233)
+Enrich.enrich(noTree, Enrich.newCache(), function() end)
+eq("terminal: emulator cwd fallback", noTree.project.value, REPO)
+eq("terminal: emulator reason", noTree.project.reason, "process cwd + git")
+psOutput = " 295233 937\n 295270 295233\n"
 
 -- score: ranking, inferred vs verified, pins, Quick cap
 local snapshot = { fields = Context.deepCopyFields(fields), derived = Context.deriveFlags("code") }
@@ -618,6 +714,126 @@ for i, c in ipairs(memCands) do
   if c.actionId == "git.status" then gitIdx = i; break end
 end
 check("live: git.status below pinned terminal", gitIdx > 1, gitIdx)
+
+-- Action Packs (M4): data only, risk floor, namespacing, bounded
+local Packs = require("./lib/packs.luau")
+local packRaw = {
+  version = 1,
+  packs = {
+    {
+      id = "dev",
+      name = "Developer",
+      actions = {
+        {
+          id = "tests",
+          label = "Run tests",
+          description = "Run the project's test command",
+          category = "terminal",
+          aliases = { "tests", "run tests" },
+          riskLevel = "safe", -- under-declared on purpose
+          requiredContext = { "project" },
+          priority = 99,
+          command = { argv = { "npm", "test" }, terminal = false, timeout = 60000 },
+        },
+        { id = "bad", label = "No command" }, -- dropped
+      },
+      workflows = {
+        {
+          id = "test-capture",
+          label = "Test then capture",
+          requiredContext = { "project" },
+          steps = {
+            { id = "tests", label = "run tests", kind = "command", riskLevel = "safe",
+              command = { argv = { "npm", "test" } } },
+            { id = "capture", label = "capture", kind = "inbox-capture" },
+          },
+        },
+      },
+    },
+    { id = "dev", name = "Duplicate", actions = { { id = "x", label = "X", command = { argv = { "true" } } } } },
+    { id = "Bad ID!", actions = {} },
+  },
+}
+local parsed = Packs.sanitize(packRaw)
+eq("pack: duplicate dropped", #parsed, 1)
+eq("pack: one action kept", #parsed[1].actions, 1)
+eq("pack: namespaced id", parsed[1].actions[1].id, "pack.dev.tests")
+eq("pack: risk floor", parsed[1].actions[1].riskLevel, "modify")
+eq("pack: priority capped", parsed[1].actions[1].priority, Packs.PRIORITY_CAP)
+eq("pack: aliases kept", #parsed[1].actions[1].aliases, 2)
+eq("pack: workflow risk", parsed[1].workflows[1].riskLevel, "modify")
+eq("pack: step command kept", parsed[1].workflows[1].steps[1].command.argv[1], "npm")
+eq("pack: single object", #Packs.sanitize({ id = "solo", name = "Solo", actions = { { id = "a", label = "A", command = { argv = { "echo" } } } } }), 1)
+eq("pack: garbage", #Packs.sanitize("nope"), 0)
+eq("pack: no packs", #Packs.sanitize({ version = 1, packs = {} }), 0)
+
+-- argv validation: shell strings are not accepted, empty argv is not a command
+eq("pack: no argv", Packs.command({ argv = {} }), nil)
+eq("pack: non-string argv", Packs.command({ argv = { "ok", 5 } }), nil)
+eq("pack: timeout clamped", Packs.command({ argv = { "true" }, timeout = 1 }).timeout, Packs.MIN_TIMEOUT)
+
+-- bounds
+local manyActions = { id = "big", name = "Big", actions = {} }
+for i = 1, 60 do
+  manyActions.actions[i] = { id = "a" .. i, label = "A" .. i, command = { argv = { "true" } } }
+end
+eq("pack: action cap", #Packs.sanitize({ manyActions })[1].actions, Packs.MAX_ACTIONS)
+local manySteps = { id = "steps", name = "Steps", workflows = { { id = "w", label = "W", steps = {} } } }
+for i = 1, 12 do
+  manySteps.workflows[1].steps[i] = { id = "s" .. i, label = "S" .. i, kind = "command", command = { argv = { "true" } } }
+end
+eq("pack: step cap", #Packs.sanitize({ manySteps })[1].workflows[1].steps, Packs.MAX_STEPS)
+
+-- registration + ranking
+local registered = Actions.registerPacks(Packs.actions(parsed))
+eq("pack: action registered", registered, 1)
+local packDef = Actions.get("pack.dev.tests")
+check("pack: get", packDef ~= nil, packDef)
+eq("pack: reason", Actions.reason(packDef, snapshot), "From pack: Developer")
+local packCands = Score.candidates(snapshot, {}, nil)
+local packCandidate = nil
+for _, c in ipairs(packCands) do if c.actionId == "pack.dev.tests" then packCandidate = c end end
+check("pack: candidate listed", packCandidate ~= nil, packCandidate)
+eq("pack: preview title", Actions.preview(packDef, snapshot).title, "Run tests")
+eq("pack: needs preview", Actions.needsPreview(packDef, false), true)
+
+-- pack workflow registration
+local wfRegistered = Workflow.registerPacks(Packs.workflows(parsed))
+eq("pack: workflow registered", wfRegistered, 1)
+local packWf = Workflow.get("pack.dev.test-capture")
+check("pack: workflow get", packWf ~= nil, packWf)
+local packRun = Workflow.newRun(packWf, "snap", "run")
+eq("pack: workflow steps", #packRun.steps, 2)
+eq("pack: step command copied", packRun.steps[1].command.argv[1], "npm")
+eq("pack: step risk gated", Workflow.isRiskGated(packRun.steps[1]), true)
+
+-- pack action execution through the single service path
+local ranArgv, ranTimeout = nil, nil
+noctalia.runAsync = function(argv, cb, timeout)
+  ranArgv, ranTimeout = argv, timeout
+  cb({ exitCode = 0, stdout = "ok\n", stderr = "" })
+end
+local packResult = nil
+Actions.execute("pack.dev.tests", snapshot, function(result) packResult = result end)
+eq("pack exec: argv", table.concat(ranArgv, " "), "npm test")
+eq("pack exec: timeout", ranTimeout, 60000)
+eq("pack exec: ok", packResult and packResult.ok, true)
+eq("pack exec: output", packResult.lines[1], "ok")
+
+-- maintenance commands are search-only and never remembered
+eq("pack: reload not tracked", Memory.trackable("packs.reload"), false)
+local reloadDef = Actions.get("packs.reload")
+check("pack: reload def", reloadDef ~= nil, reloadDef)
+local reloadMatches = Search.filter(packCands, "reload packs")
+check("pack: reload searchable", #reloadMatches >= 1 and reloadMatches[1].actionId == "packs.reload", #reloadMatches)
+local quickHasReload = false
+for _, c in ipairs(Score.quick(packCands, 5)) do if c.actionId == "packs.reload" then quickHasReload = true end end
+eq("pack: reload not in quick", quickHasReload, false)
+
+-- unregister so the registry is core-only again
+Actions.registerPacks({})
+Workflow.registerPacks({})
+eq("pack: core restored", Actions.get("pack.dev.tests"), nil)
 
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)

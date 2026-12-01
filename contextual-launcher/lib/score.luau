@@ -119,7 +119,8 @@ function M.quick(cands, limit)
     -- Maintenance commands (Action Memory reset) are search-only as well.
     if candidate.contextConfidence ~= "unavailable"
       and candidate.kind ~= "workflow"
-      and candidate.category ~= "memory" then
+      and candidate.category ~= "memory"
+      and candidate.category ~= "packs" then
       out[#out + 1] = candidate
     end
   end
