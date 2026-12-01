@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.12.0 (M4 packs)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.12.1 (M4 packs)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -28,7 +28,7 @@ contextual-launcher-noctalia/      # this repository
 
 ## Plugin status
 
-**Implemented now (0.12.0)** — verifiable in code and live on Noctalia 5.6 + niri:
+**Implemented now (0.12.1)** — verifiable in code and live on Noctalia 5.6 + niri:
 
 - One panel with Quick / Command / Context modes, frozen Context Snapshot,
   ranked actions, alias + fuzzy + intent search, pinned `Ctrl+1..5` shortcuts.

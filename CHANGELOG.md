@@ -5,6 +5,41 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.12.1] — Lock no longer stores the clipboard
+
+### Fixed
+- **Lock persisted the clipboard** (`lib/store.luau`, `service.luau`): history
+  and inbox already dropped `clipboardText` / `selection`, but the lock wrote
+  the session snapshot to `locked.json` as-is, so locking a context put the
+  user's clipboard on disk and read it back on the next summon. The preference
+  is now sanitized on both sides of the file — before it is written and after
+  it is read — and a record that is not a snapshot is refused whole instead of
+  half-loaded.
+- **Lock rewrote the live snapshot**: locking replaced `session.snapshot` with
+  the cleaned copy, so Context Mode lost the Clipboard row the moment the user
+  locked (and `unlock` left the same snapshot behind). Lock and unlock now
+  replace the snapshot object but keep the same `fields` table, matching
+  `docs/UX-SPEC.md` ("Lock writes a persistent preference; it does not rewrite
+  the current session snapshot mid-flight").
+
+### Notes
+- The harness covers both sides: the serialized preference, the caller's object
+  (untouched), the restored record, garbage input, and a `locked.json` written
+  by 0.12.0 (it is rewritten once, so the secret stops sitting on disk).
+  +39 checks, 273 total.
+- `Context.stripTransient` is now the single definition of "transient", used by
+  `History.snapshotForRestore` and by the lock, so the two cannot drift apart.
+  `Context.withLocked` replaces the snapshot object while sharing `fields`, and
+  is covered behaviourally (`rawequal`), not by grepping the service.
+- This block is not a regression gate for 0.12.0: running it against that
+  release aborts at `Store.sanitizeLocked`, which does not exist there. The
+  clipboard checks fail loudly when the sanitizer itself is reverted, which is
+  what the harness pins.
+- "Is there text to scrub" is not "is the field usable": a record whose clipboard
+  value is present but marked `unavailable` still has a secret on disk, and is
+  rewritten too. Unknown keys are carried through as they are, on purpose, so a
+  future `schema`/`version` is not dropped.
+
 ## [0.12.0] - M4 (Action Packs) and terminal context
 
 ### Added

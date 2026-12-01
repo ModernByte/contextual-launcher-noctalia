@@ -337,6 +337,37 @@ function M.deepCopySnapshot(snap)
   }
 end
 
+-- A snapshot that is stored or restored must not carry the transient fields:
+-- they are context for a single summon, not data (docs/PRODUCT.md §12). The
+-- input is never mutated, so a caller may still publish what it handed over.
+-- One helper for every persistence path (history, lock), so the list of
+-- transient fields cannot drift apart.
+function M.stripTransient(snap, reason)
+  local out = {
+    id = snap.id,
+    takenAt = snap.takenAt,
+    locked = true,
+    fields = M.deepCopyFields(snap.fields),
+    derived = M.deepCopyFlags(snap.derived),
+  }
+  out.fields.clipboardText = M.unavailable(reason, "user")
+  out.fields.selection = M.unavailable(reason, "user")
+  return out
+end
+
+-- The same snapshot with the lock flag toggled. `fields` is shared on purpose:
+-- a lock is a preference, not a new context (docs/UX-SPEC.md "While the session
+-- is open"), and the published session must keep one view of the fields.
+function M.withLocked(snap, locked)
+  return {
+    id = snap.id,
+    takenAt = snap.takenAt,
+    locked = locked == true,
+    fields = snap.fields,
+    derived = snap.derived,
+  }
+end
+
 function M.header(snap)
   local f = snap.fields
   local app = M.available(f.application) and tostring(f.application.value) or nil
