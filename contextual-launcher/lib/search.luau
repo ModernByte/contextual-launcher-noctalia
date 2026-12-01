@@ -6,7 +6,9 @@
 
 local M = {}
 
-function M.filter(cands, query)
+-- `intent` is an optional `{ [actionId] = boost }` map produced by
+-- lib/intent.luau. It only reorders; it never filters and never executes.
+function M.filter(cands, query, intent)
   query = (query or ""):lower()
   if query == "" then return cands end
 
@@ -28,6 +30,12 @@ function M.filter(cands, query)
       end
       local afuzzy = noctalia.fuzzyScore(query, a)
       if afuzzy then best = math.max(best or 0, afuzzy - 100) end
+    end
+
+    -- A phrase intent is weaker than an exact alias (4000) and stronger than
+    -- fuzzy noise, so the user's own words still win.
+    if intent and intent[c.actionId] then
+      best = math.max(best or 0, intent[c.actionId])
     end
 
     if best ~= nil then out[#out + 1] = { c = c, m = best } end

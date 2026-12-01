@@ -404,7 +404,7 @@ local function runBlock(ctx)
     })
     if run.canUndo then
       buttons[#buttons + 1] = ui.button({
-        text = "Undo", glyph = "undo", variant = "ghost", controlSize = "sm",
+        text = "Undo", glyph = "arrow-back-up", variant = "ghost", controlSize = "sm",
         onClick = function() ctx.onUndo(run.runId) end,
       })
     end

@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.9.0` |
-| Фаза | M3 — Action Memory готов |
-| Ветка | `feat/m3a-action-memory` |
+| Плагин | `0.10.0` |
+| Фаза | M3 — Action Memory + Intent search готовы |
+| Ветка | `main` (закоммичено direkt в main) |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M3a: Action Memory (scoped, bounded, resettable) | done | `feat/m3a-action-memory` |
-| reviewer | пины не двигаются, приватность, границы файла | done | `feat/m3a-action-memory` |
-| qa | lint + harness (132) + live: запись/рост/reset | done | `feat/m3a-action-memory` |
+| implementer | M3b: Intent search (phrase → workflow/action boost, never auto-runs) | done | `main` (v0.10.0) |
+| reviewer | pending (M3b code review) | open | `main` |
+| qa | harness 142/142 pass | done | `main` |
 
 ## Implemented
 
@@ -46,7 +46,10 @@
   record/trim/sanitize, score bonus, `trackable` policy.
 - `lib/score.luau` — ranking, Quick cap (actions only), pinned shortcuts,
   workflow candidates for Command Mode.
-- `lib/search.luau` — alias + fuzzy filtering.
+- `lib/search.luau` — alias + fuzzy filtering; accepts an optional intent boost
+  map (M3b).
+- `lib/intent.luau` — phrase intent: every token must be present, word order
+  free; ambiguous input boosts nothing; intent only reorders Command Mode.
 - `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
   situation history (`history.json`).
 - `lib/history.luau` — compact situation records, identity key, dedupe, ring
@@ -209,10 +212,12 @@ Fixed in 0.8.0:
 
 ## Next
 
-1. Merge this PR, tag `v0.9.0`, sync `STATE.md`.
-2. M3 continues: intent search (weak match shows candidates, never auto-runs).
-3. Then Task Handoff (External preview, included/excluded) and agent rows
-   hidden when no agent is configured.
-4. Dry-run the remaining live QA: lock/refresh matrix, degraded fallback,
+1. reviewer: approve M3b intent search (lib/intent.luau, search.luau boost,
+   panel.luau wiring, icon fixes). No product-spec change.
+2. M3 done (Action Memory + Intent search). Then Task Handoff: External
+   preview with included/excluded fields, agent rows hidden when no agent is
+   configured.
+3. Dry-run remaining live QA: lock/refresh matrix, degraded fallback,
    multi-monitor, `Ctrl+1..5` stable after re-ranking.
-5. `Alt+Enter` only when a contract exists.
+4. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
+   alternate-action field).

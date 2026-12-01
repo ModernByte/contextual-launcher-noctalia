@@ -5,6 +5,28 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.10.0] - M3 (Intent search)
+
+### Added
+- **Intent search** (`lib/intent.luau`): a phrase such as
+  `prepare this file for review` promotes the matching workflow, so the user
+  can type a task instead of a title (`PRODUCT.md` — "Search understands
+  intent, not only titles"). Word order is free; every token of an intent must
+  be present.
+- Intent phrases only **reorder** the Command Mode list. Nothing is executed:
+  the user still moves the selection and presses Enter.
+- Weak or ambiguous input changes nothing: a single keyword, a partial phrase
+  or two intents pointing at different targets leave the plain alias/fuzzy
+  ranking in place, so the list never guesses.
+
+### Notes
+- A phrase intent (`2500`) is deliberately weaker than an exact alias match
+  (`4000`): the user's own words always win.
+- An intent can only promote a candidate that already exists for the current
+  snapshot, so a phrase can never resurrect an unavailable action.
+- Fixed two icon names the host does not ship (`git-push`, `undo`) — `upload`
+  and `arrow-back-up` render, and the `missing glyph` warnings are gone.
+
 ## [0.9.0] - M3 (Action Memory)
 
 ### Added

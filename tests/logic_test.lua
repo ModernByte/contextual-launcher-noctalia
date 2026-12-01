@@ -340,7 +340,35 @@ local byAlias = Search.filter(candidates, "push")
 check("search: alias", #byAlias >= 1 and byAlias[1].actionId == "git.push", #byAlias)
 local byFuzzy = Search.filter(candidates, "stt")
 check("search: fuzzy", #byFuzzy >= 1 and byFuzzy[1].actionId == "git.status", #byFuzzy)
+-- the intent phrase itself is only ranking input; nothing runs automatically.
 eq("search: no match", #Search.filter(candidates, "zzzz"), 0)
+
+local Intent = require("./lib/intent.luau")
+eq("intent: single word is weak", Intent.resolve("review"), nil)
+eq("intent: unrelated phrase", Intent.resolve("deploy the thing"), nil)
+local intentReview = Intent.resolve("prepare this file for review")
+check("intent: review phrase", intentReview ~= nil and intentReview.actionId == "workflow.review-changes",
+  intentReview and intentReview.actionId)
+local intentSave = Intent.resolve("save this for review please")
+check("intent: save phrase", intentSave ~= nil and intentSave.actionId == "workflow.capture-review",
+  intentSave and intentSave.actionId)
+eq("intent: word order free", Intent.resolve("changes review").actionId, "workflow.review-changes")
+eq("intent: partial tokens are weak", Intent.resolve("prepare something"), nil)
+-- Ambiguous phrases boost nothing instead of guessing.
+local ambiguous = Intent.resolve("save review changes")
+eq("intent: ambiguous", ambiguous, nil)
+-- A phrase finds the workflow even when no alias matches, and never runs it.
+local phraseHits = Search.filter(candidates, "prepare this file for review",
+  Intent.boostFor("prepare this file for review", candidates))
+check("intent: phrase surfaces workflow",
+  #phraseHits >= 1 and phraseHits[1].actionId == "workflow.review-changes",
+  phraseHits[1] and phraseHits[1].actionId)
+-- An exact alias still beats a phrase intent.
+local aliasBeatsIntent = Search.filter(candidates, "open terminal",
+  Intent.boostFor("open terminal", candidates))
+eq("intent: exact alias wins", aliasBeatsIntent[1].actionId, "terminal.open")
+-- The intent can only promote a candidate that exists for this snapshot.
+eq("intent: no resurrection", Intent.boostFor("prepare review", {}), nil)
 
 -- workflow definitions + run engine
 local Workflow = require("./lib/workflow.luau")
