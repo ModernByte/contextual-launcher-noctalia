@@ -87,7 +87,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 254 pure-logic checks (title parsing incl. terminal
+- `tests/logic_test.lua` — 270 pure-logic checks (title parsing incl. terminal
   directory hints, remote normalization, niri reducer, candidates, Quick cap,
   pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
   ordering, universal fallback, risk policy, preview/undo contract, history
@@ -99,7 +99,9 @@
   context, terminal shell-tree resolution, pack validation/namespacing/risk
   floor/priority cap, pack action execution, pack reload searchable/not in Quick,
   lock sanitized on write and on read, caller snapshot untouched, garbage lock
-  refused).
+  refused, a 0.12.0 record rewritten once, a clean record left alone, unknown
+  keys kept, `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
+  `stripTransient` as the single definition of "transient").
 
 ## Decisions
 
@@ -325,10 +327,14 @@ Fixed in 0.12.1:
 
 - **Lock stored the clipboard** (`lib/store.luau`, `service.luau`): the lock
   wrote the raw session snapshot to `locked.json`, so locking context persisted
-  the clipboard. The preference is sanitized on write and on read now.
+  the clipboard. The preference is sanitized on write and on read now, and a
+  0.12.0 record is rewritten once instead of lingering on disk.
 - **Lock rewrote the live snapshot** (`service.luau`): the cleaned copy replaced
   `session.snapshot`, so Context Mode lost the Clipboard row right after Lock
-  (and `unlock` kept it). `setLocked` keeps the same `fields` table.
+  (and `unlock` kept it). `Context.withLocked` replaces the object but shares
+  `fields`; the harness checks that by identity, not by grepping the service.
+- **Two lists of "transient"** (`lib/context.luau`): `Context.stripTransient`
+  is now the one definition, used by history and by the lock.
 
 Fixed in 0.11.0:
 

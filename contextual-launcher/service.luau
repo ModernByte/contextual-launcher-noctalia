@@ -494,14 +494,7 @@ end
 -- `contextual/session.fields` and `session.snapshot.fields` stay one view and
 -- toggling the lock never rewrites the context.
 local function setLocked(locked)
-  local snap = session.snapshot
-  session.snapshot = {
-    id = snap.id,
-    takenAt = snap.takenAt,
-    locked = locked,
-    fields = snap.fields,
-    derived = snap.derived,
-  }
+  session.snapshot = Context.withLocked(session.snapshot, locked)
 end
 
 lockSnapshot = function()

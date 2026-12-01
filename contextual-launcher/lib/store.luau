@@ -4,6 +4,8 @@
 -- Atomic writes only: write to a temp file in the plugin data directory, then
 -- rename over the target. Never writes inside noctalia.pluginDir().
 
+local Context = require("./context.luau")
+
 local M = {}
 
 local function dataDir()
@@ -71,54 +73,44 @@ end
 -- published to the UI. The transient fields are context for a single summon,
 -- never a preference, so they are dropped on both sides of the file: a secret
 -- must not reach `locked.json`, and a hand-edited file must not smuggle one
--- back in. Mirrors `History.snapshotForRestore`.
-local function cleanSnapshot(snapshot, reason)
-  local out = {
-    id = snapshot.id,
-    takenAt = snapshot.takenAt,
-    locked = true,
-    fields = {},
-    derived = snapshot.derived,
-  }
-  local unavailable = function(what)
-    return { value = nil, source = "user", confidenceState = "unavailable", reason = what }
-  end
-  for name, f in pairs(snapshot.fields or {}) do
-    if type(f) == "table" then
-      out.fields[name] = {
-        value = f.value,
-        source = f.source,
-        confidenceState = f.confidenceState,
-        reason = f.reason,
-      }
-    else
-      out.fields[name] = f
-    end
-  end
-  out.fields.clipboardText = unavailable(reason)
-  out.fields.selection = unavailable(reason)
-  return out
-end
+-- back in. `Context.stripTransient` is the single definition of "transient", so
+-- history and the lock cannot drift apart.
 
 -- Returns a preference whose snapshot is safe to store and to publish, or nil
--- when the record is not a snapshot at all.
+-- when the record is not a snapshot at all. Unknown keys are carried through,
+-- so a future field in `locked.json` is not silently dropped.
 function M.sanitizeLocked(pref)
   if type(pref) ~= "table" then return nil end
   local snapshot = pref.snapshot
+  -- A record without a string id is not a snapshot: refuse it whole rather
+  -- than restoring half of it (stricter than the 0.12.0 reader, on purpose).
   if type(snapshot) ~= "table" or type(snapshot.id) ~= "string" then return nil end
   if type(snapshot.fields) ~= "table" then return nil end
-  return {
-    snapshot = cleanSnapshot(snapshot, "not stored"),
-    lockedAt = tonumber(pref.lockedAt) or 0,
-    valid = pref.valid ~= false,
-    invalidReason = pref.invalidReason,
-  }
+
+  local out = {}
+  for key, value in pairs(pref) do out[key] = value end
+  out.snapshot = Context.stripTransient(snapshot, "not stored")
+  out.lockedAt = tonumber(pref.lockedAt) or 0
+  out.valid = pref.valid ~= false
+  out.invalidReason = pref.invalidReason
+  return out
 end
 
 function M.loadLocked()
   local raw = M.read("locked.json", nil)
   if type(raw) ~= "table" then return nil end
-  return M.sanitizeLocked(raw)
+  local clean = M.sanitizeLocked(raw)
+  if clean == nil then return nil end
+  -- A record written by 0.12.0 still carries the clipboard on disk. Clearing it
+  -- in memory is not enough: rewrite the file once, so the secret does not
+  -- survive until the next lock/unlock.
+  local stored = raw.snapshot and raw.snapshot.fields or {}
+  local dirtyClipboard = stored.clipboardText
+  local dirtySelection = stored.selection
+  local wasDirty = (dirtyClipboard ~= nil and Context.available(dirtyClipboard))
+      or (dirtySelection ~= nil and Context.available(dirtySelection))
+  if wasDirty then M.saveLocked(clean) end
+  return clean
 end
 
 function M.saveLocked(pref)

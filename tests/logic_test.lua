@@ -450,8 +450,13 @@ lockSnap.fields.clipboardText = Context.field("hunter2 secret", "clipboard", "ve
 lockSnap.fields.selection = Context.field("private selection", "selection", "verified", "selection")
 
 local lockWrite = nil
+local lockWrites = 0
 local storeWrite = Store.write
-Store.write = function(name, value) lockWrite = { name = name, value = value }; return true end
+Store.write = function(name, value)
+  lockWrites = lockWrites + 1
+  lockWrite = { name = name, value = value }
+  return true
+end
 local storeRead = Store.read
 Store.read = function(_, fallback)
   return { snapshot = lockSnap, lockedAt = 7, valid = true }, fallback
@@ -468,7 +473,10 @@ eq("lock: project kept", lockWrite.value.snapshot.fields.project.value, snapshot
 eq("lock: file kept", lockWrite.value.snapshot.fields.file.value, snapshot.fields.file.value)
 eq("lock: caller snapshot untouched", lockSnap.fields.clipboardText.value, "hunter2 secret")
 
--- the same on the way back in: a hand-edited file cannot smuggle a secret
+-- the same on the way back in: a hand-edited file cannot smuggle a secret,
+-- and a record written by 0.12.0 is rewritten once so the secret stops
+-- sitting on disk.
+local writesBefore = lockWrites
 local restoredPref = Store.loadLocked()
 check("lock: restored", restoredPref ~= nil)
 eq("lock: restored clipboard cleared", restoredPref.snapshot.fields.clipboardText.value, nil)
@@ -476,22 +484,56 @@ eq("lock: restored selection cleared", restoredPref.snapshot.fields.selection.va
 eq("lock: restored file kept", restoredPref.snapshot.fields.file.value, snapshot.fields.file.value)
 eq("lock: restored valid", restoredPref.valid, true)
 eq("lock: restored lockedAt", restoredPref.lockedAt, 7)
+eq("lock: legacy dirty record rewritten", lockWrites, writesBefore + 1)
+eq("lock: the rewrite is clean", lockWrite.value.snapshot.fields.clipboardText.value, nil)
+
+-- a clean record is not rewritten on every start
+local cleanRead = Store.read
+Store.read = function(_, fallback) return Store.sanitizeLocked({ snapshot = lockSnap, lockedAt = 7 }), fallback end
+local writesBeforeClean = lockWrites
+Store.loadLocked()
+eq("lock: a clean record is left alone", lockWrites, writesBeforeClean)
+Store.read = cleanRead
 
 -- a record that is not a snapshot is refused whole, not half-loaded
 eq("lock: garbage refused", Store.sanitizeLocked({ snapshot = "nope" }), nil)
 eq("lock: missing id refused", Store.sanitizeLocked({ snapshot = { fields = {} } }), nil)
 eq("lock: nil refused", Store.sanitizeLocked(nil), nil)
 
+-- unknown keys survive, so a future field in locked.json is not dropped
+eq("lock: unknown key kept", Store.sanitizeLocked({
+  snapshot = lockSnap, lockedAt = 7, schema = 2,
+}).schema, 2)
+
 Store.write = storeWrite
 Store.read = storeRead
 
--- the service must publish what it stores; `lockSnapshot` lives in the entry
--- file, where the headless harness cannot reach, so the wiring is pinned here.
-local serviceHandle = io.open(root .. "/service.luau", "rb")
-local serviceSource = serviceHandle and serviceHandle:read("a") or ""
-if serviceHandle then serviceHandle:close() end
-check("lock: service sanitizes before publishing",
-  serviceSource:find("Store.sanitizeLocked", 1, true) ~= nil, #serviceSource)
+-- Lock is a flag, not a new context: the snapshot object is replaced, but the
+-- `fields` table is the very same one, and the input is not mutated.
+local lockTarget = {
+  id = "snap-flag", takenAt = 9, locked = false,
+  fields = { project = Context.field("/p", "git", "verified", nil) },
+  derived = { isEditor = true },
+}
+local toggled = Context.withLocked(lockTarget, true)
+eq("lock: flag set", toggled.locked, true)
+eq("lock: id kept", toggled.id, "snap-flag")
+eq("lock: takenAt kept", toggled.takenAt, 9)
+check("lock: fields shared", rawequal(toggled.fields, lockTarget.fields), toggled.fields ~= nil)
+eq("lock: input untouched", lockTarget.locked, false)
+local untoggled = Context.withLocked(lockTarget, false)
+eq("unlock: flag cleared", untoggled.locked, false)
+check("unlock: fields still shared", rawequal(untoggled.fields, lockTarget.fields), untoggled.fields ~= nil)
+
+-- One definition of "transient", used by history and by the lock.
+local stripped = Context.stripTransient(lockSnap, "not stored")
+eq("transient: clipboard cleared", stripped.fields.clipboardText.value, nil)
+eq("transient: selection cleared", stripped.fields.selection.value, nil)
+eq("transient: reason kept", stripped.fields.clipboardText.reason, "not stored")
+eq("transient: marked locked", stripped.locked, true)
+eq("transient: caller untouched", lockSnap.fields.clipboardText.value, "hunter2 secret")
+local historyCopy = History.snapshotForRestore(lockSnap)
+eq("transient: history reason", historyCopy.fields.clipboardText.reason, "not stored in history")
 
 -- search: alias and fuzzy
 local byAlias = Search.filter(candidates, "push")

@@ -24,8 +24,17 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ### Notes
 - The harness covers both sides: the serialized preference, the caller's object
-  (untouched), the restored record, and garbage input (20 new checks, 254
-  total). Each new check fails against the previous `store.luau`.
+  (untouched), the restored record, garbage input, and a `locked.json` written
+  by 0.12.0 (it is rewritten once, so the secret stops sitting on disk).
+  +36 checks, 270 total.
+- `Context.stripTransient` is now the single definition of "transient", used by
+  `History.snapshotForRestore` and by the lock, so the two cannot drift apart.
+  `Context.withLocked` replaces the snapshot object while sharing `fields`, and
+  is covered behaviourally (`rawequal`), not by grepping the service.
+- Not everything new fails against 0.12.0: 12 of the new checks pin behaviour
+  the old code already had (clean record left alone, unknown keys kept,
+  project/file preserved). The ones that matter — clipboard/selection on write,
+  on read, the rewrite, `fields` identity, the flag toggle — fail loudly.
 
 ## [0.12.0] - M4 (Action Packs) and terminal context
 

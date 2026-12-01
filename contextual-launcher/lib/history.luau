@@ -26,11 +26,7 @@ end
 -- deliberately erased: they are transient and may hold secrets, and the spec
 -- never persists them.
 function M.snapshotForRestore(snap)
-  local copy = Context.deepCopySnapshot(snap)
-  copy.locked = true
-  copy.fields.clipboardText = Context.unavailable("not stored in history", "user")
-  copy.fields.selection = Context.unavailable("not stored in history", "user")
-  return copy
+  return Context.stripTransient(snap, "not stored in history")
 end
 
 function M.record(snap)
