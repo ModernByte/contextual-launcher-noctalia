@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.12.0` |
+| Плагин | `0.12.1` |
 | Фаза | M4 — Action Packs + integration contract; provider dispatch — next |
-| Ветка | `feat/m4-action-packs` → PR → `main` |
+| Ветка | `fix/lock-clipboard-privacy` → PR → `main` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,6 +15,7 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
+| implementer | Fix: lock sanitizes the preference, keeps the live snapshot | done | `fix/lock-clipboard-privacy` |
 | implementer | M4: local Action Packs (validation, registry, reload) | done | `feat/m4-action-packs` |
 | implementer | Fix: terminal project context via shell process tree + title dir | done | `feat/m4-action-packs` |
 | reviewer | pack risk floor, namespacing, argv-only, bounds; IPC gate verified | done | `feat/m4-action-packs` |
@@ -74,8 +75,10 @@
 - `panel.luau` — hides agent category rows when `session.agentConfigured ~= true`.
 - `lib/context.luau` — `validateLocked(snap)` (project/file still on disk) used by
   the service for locked snapshots and exercised by the harness.
-- `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
-  situation history (`history.json`), inbox, action memory (`memory.json`).
+- `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock
+  (`sanitizeLocked`: a stored or restored lock never carries `clipboardText` /
+  `selection`), situation history (`history.json`), inbox, action memory
+  (`memory.json`).
 - `lib/history.luau` — compact situation records, identity key, dedupe, ring
   buffer, previous lookup, Context Diff, `snapshotForRestore`, `find`.
 - `lib/inbox.luau` — capture items, label, ring buffer and removal (pure);
@@ -84,7 +87,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 234 pure-logic checks (title parsing incl. terminal
+- `tests/logic_test.lua` — 254 pure-logic checks (title parsing incl. terminal
   directory hints, remote normalization, niri reducer, candidates, Quick cap,
   pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
   ordering, universal fallback, risk policy, preview/undo contract, history
@@ -94,7 +97,9 @@
   workflows, intent phrases/order/ambiguity/no resurrection, handoff sections,
   no clipboard leak, copy + undo, `validateLocked` matrix, universal-only stale
   context, terminal shell-tree resolution, pack validation/namespacing/risk
-  floor/priority cap, pack action execution, pack reload searchable/not in Quick).
+  floor/priority cap, pack action execution, pack reload searchable/not in Quick,
+  lock sanitized on write and on read, caller snapshot untouched, garbage lock
+  refused).
 
 ## Decisions
 
@@ -112,7 +117,12 @@
 - Editor context falls back to the process cwd when the title has no path; a
   version token is never treated as a file name.
 - A stored history snapshot never contains `clipboardText` or `selection`; they
-  are erased before `history.json` is written.
+  are erased before `history.json` is written. The same now holds for the lock
+  preference (`Store.sanitizeLocked`), on write and on read.
+- Lock writes a preference and marks the snapshot; it does not rewrite the live
+  context (UX-SPEC). `setLocked` replaces the snapshot object but keeps the same
+  `fields` table, so `contextual/session.fields` and `session.snapshot.fields`
+  never disagree.
 - `contextual/session` and `contextual/inbox` are service-owned; the palette
   and inbox panel only read them and write intents to `contextual/command`.
 - The inbox panel never spawns or opens files itself; the service owns
@@ -310,6 +320,15 @@ Fixed in 0.8.0:
   `Working tree clean` before git's error; stderr is now the only output.
 - **Critical step** (`panel.luau`): `Enter` no longer confirms a `critical`
   workflow step (primary button only), matching the action rule.
+
+Fixed in 0.12.1:
+
+- **Lock stored the clipboard** (`lib/store.luau`, `service.luau`): the lock
+  wrote the raw session snapshot to `locked.json`, so locking context persisted
+  the clipboard. The preference is sanitized on write and on read now.
+- **Lock rewrote the live snapshot** (`service.luau`): the cleaned copy replaced
+  `session.snapshot`, so Context Mode lost the Clipboard row right after Lock
+  (and `unlock` kept it). `setLocked` keeps the same `fields` table.
 
 Fixed in 0.11.0:
 

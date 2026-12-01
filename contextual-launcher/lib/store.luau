@@ -67,22 +67,64 @@ function M.savePins(pins)
   return M.write("pins.json", pins or {})
 end
 
-function M.loadLocked()
-  local raw = M.read("locked.json", nil)
-  if type(raw) ~= "table" then return nil end
-  if type(raw.snapshot) ~= "table" or type(raw.snapshot.fields) ~= "table" then
-    return nil
+-- A locked snapshot is the one snapshot that goes to disk, comes back, and is
+-- published to the UI. The transient fields are context for a single summon,
+-- never a preference, so they are dropped on both sides of the file: a secret
+-- must not reach `locked.json`, and a hand-edited file must not smuggle one
+-- back in. Mirrors `History.snapshotForRestore`.
+local function cleanSnapshot(snapshot, reason)
+  local out = {
+    id = snapshot.id,
+    takenAt = snapshot.takenAt,
+    locked = true,
+    fields = {},
+    derived = snapshot.derived,
+  }
+  local unavailable = function(what)
+    return { value = nil, source = "user", confidenceState = "unavailable", reason = what }
   end
+  for name, f in pairs(snapshot.fields or {}) do
+    if type(f) == "table" then
+      out.fields[name] = {
+        value = f.value,
+        source = f.source,
+        confidenceState = f.confidenceState,
+        reason = f.reason,
+      }
+    else
+      out.fields[name] = f
+    end
+  end
+  out.fields.clipboardText = unavailable(reason)
+  out.fields.selection = unavailable(reason)
+  return out
+end
+
+-- Returns a preference whose snapshot is safe to store and to publish, or nil
+-- when the record is not a snapshot at all.
+function M.sanitizeLocked(pref)
+  if type(pref) ~= "table" then return nil end
+  local snapshot = pref.snapshot
+  if type(snapshot) ~= "table" or type(snapshot.id) ~= "string" then return nil end
+  if type(snapshot.fields) ~= "table" then return nil end
   return {
-    snapshot = raw.snapshot,
-    lockedAt = tonumber(raw.lockedAt) or 0,
-    valid = raw.valid ~= false,
-    invalidReason = raw.invalidReason,
+    snapshot = cleanSnapshot(snapshot, "not stored"),
+    lockedAt = tonumber(pref.lockedAt) or 0,
+    valid = pref.valid ~= false,
+    invalidReason = pref.invalidReason,
   }
 end
 
+function M.loadLocked()
+  local raw = M.read("locked.json", nil)
+  if type(raw) ~= "table" then return nil end
+  return M.sanitizeLocked(raw)
+end
+
 function M.saveLocked(pref)
-  return M.write("locked.json", pref)
+  local clean = M.sanitizeLocked(pref)
+  if clean == nil then return false end
+  return M.write("locked.json", clean)
 end
 
 function M.clearLocked()

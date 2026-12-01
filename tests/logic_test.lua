@@ -438,6 +438,61 @@ eq("inbox exec: undo closure", type(captureResult.undo), "function")
 captureResult.undo()
 eq("inbox undo: emptied", #inboxMemory, 0)
 
+-- lock persistence: the lock is the one snapshot that is stored, restored and
+-- published, so the transient fields must be dropped on both sides of the file
+-- (PRODUCT §12; History.snapshotForRestore already does it for history).
+local lockSnap = {
+  id = "snap-lock", takenAt = 7, locked = false,
+  fields = Context.deepCopyFields(snapshot.fields),
+  derived = snapshot.derived,
+}
+lockSnap.fields.clipboardText = Context.field("hunter2 secret", "clipboard", "verified", "clipboard")
+lockSnap.fields.selection = Context.field("private selection", "selection", "verified", "selection")
+
+local lockWrite = nil
+local storeWrite = Store.write
+Store.write = function(name, value) lockWrite = { name = name, value = value }; return true end
+local storeRead = Store.read
+Store.read = function(_, fallback)
+  return { snapshot = lockSnap, lockedAt = 7, valid = true }, fallback
+end
+
+eq("lock: write accepted", Store.saveLocked({ snapshot = lockSnap, lockedAt = 7, valid = true }), true)
+eq("lock: writes locked.json", lockWrite and lockWrite.name, "locked.json")
+check("lock: snapshot stored", lockWrite ~= nil and type(lockWrite.value.snapshot) == "table")
+eq("lock: clipboard dropped on write", lockWrite.value.snapshot.fields.clipboardText.value, nil)
+eq("lock: selection dropped on write", lockWrite.value.snapshot.fields.selection.value, nil)
+eq("lock: stored reason", lockWrite.value.snapshot.fields.clipboardText.reason, "not stored")
+eq("lock: snapshot marked locked", lockWrite.value.snapshot.locked, true)
+eq("lock: project kept", lockWrite.value.snapshot.fields.project.value, snapshot.fields.project.value)
+eq("lock: file kept", lockWrite.value.snapshot.fields.file.value, snapshot.fields.file.value)
+eq("lock: caller snapshot untouched", lockSnap.fields.clipboardText.value, "hunter2 secret")
+
+-- the same on the way back in: a hand-edited file cannot smuggle a secret
+local restoredPref = Store.loadLocked()
+check("lock: restored", restoredPref ~= nil)
+eq("lock: restored clipboard cleared", restoredPref.snapshot.fields.clipboardText.value, nil)
+eq("lock: restored selection cleared", restoredPref.snapshot.fields.selection.value, nil)
+eq("lock: restored file kept", restoredPref.snapshot.fields.file.value, snapshot.fields.file.value)
+eq("lock: restored valid", restoredPref.valid, true)
+eq("lock: restored lockedAt", restoredPref.lockedAt, 7)
+
+-- a record that is not a snapshot is refused whole, not half-loaded
+eq("lock: garbage refused", Store.sanitizeLocked({ snapshot = "nope" }), nil)
+eq("lock: missing id refused", Store.sanitizeLocked({ snapshot = { fields = {} } }), nil)
+eq("lock: nil refused", Store.sanitizeLocked(nil), nil)
+
+Store.write = storeWrite
+Store.read = storeRead
+
+-- the service must publish what it stores; `lockSnapshot` lives in the entry
+-- file, where the headless harness cannot reach, so the wiring is pinned here.
+local serviceHandle = io.open(root .. "/service.luau", "rb")
+local serviceSource = serviceHandle and serviceHandle:read("a") or ""
+if serviceHandle then serviceHandle:close() end
+check("lock: service sanitizes before publishing",
+  serviceSource:find("Store.sanitizeLocked", 1, true) ~= nil, #serviceSource)
+
 -- search: alias and fuzzy
 local byAlias = Search.filter(candidates, "push")
 check("search: alias", #byAlias >= 1 and byAlias[1].actionId == "git.push", #byAlias)

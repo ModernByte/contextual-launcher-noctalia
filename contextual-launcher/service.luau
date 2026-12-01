@@ -490,17 +490,36 @@ refreshSnapshot = function()
   end)
 end
 
+-- Replace the snapshot object but keep the very same `fields` table, so
+-- `contextual/session.fields` and `session.snapshot.fields` stay one view and
+-- toggling the lock never rewrites the context.
+local function setLocked(locked)
+  local snap = session.snapshot
+  session.snapshot = {
+    id = snap.id,
+    takenAt = snap.takenAt,
+    locked = locked,
+    fields = snap.fields,
+    derived = snap.derived,
+  }
+end
+
 lockSnapshot = function()
   if session == nil then return end
-  local valid = session.status ~= "stale"
-  session.snapshot.locked = true
-  lockedPref = {
-    snapshot = Context.deepCopySnapshot(session.snapshot),
+  -- The lock is a preference, not a new context (UX-SPEC: "Lock writes a
+  -- persistent preference; it does not rewrite the current session snapshot
+  -- mid-flight"). So the preference is sanitized before it is stored, and the
+  -- live session only gets the flag.
+  local pref = Store.sanitizeLocked({
+    snapshot = session.snapshot,
     lockedAt = noctalia.nowMs(),
-    valid = valid,
+    valid = session.status ~= "stale",
     invalidReason = session.invalidReason,
-  }
-  Store.saveLocked(lockedPref)
+  })
+  if pref == nil then return end
+  lockedPref = pref
+  Store.saveLocked(pref)
+  setLocked(true)
   publishSession()
   publishActions()
 end
@@ -509,7 +528,7 @@ unlockSnapshot = function()
   lockedPref = nil
   Store.clearLocked()
   if session ~= nil then
-    session.snapshot.locked = false
+    setLocked(false)
   end
   publishSession()
   publishActions()

@@ -5,6 +5,28 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.12.1] — Lock no longer stores the clipboard
+
+### Fixed
+- **Lock persisted the clipboard** (`lib/store.luau`, `service.luau`): history
+  and inbox already dropped `clipboardText` / `selection`, but the lock wrote
+  the session snapshot to `locked.json` as-is, so locking a context put the
+  user's clipboard on disk and read it back on the next summon. The preference
+  is now sanitized on both sides of the file — before it is written and after
+  it is read — and a record that is not a snapshot is refused whole instead of
+  half-loaded.
+- **Lock rewrote the live snapshot**: locking replaced `session.snapshot` with
+  the cleaned copy, so Context Mode lost the Clipboard row the moment the user
+  locked (and `unlock` left the same snapshot behind). Lock and unlock now
+  replace the snapshot object but keep the same `fields` table, matching
+  `docs/UX-SPEC.md` ("Lock writes a persistent preference; it does not rewrite
+  the current session snapshot mid-flight").
+
+### Notes
+- The harness covers both sides: the serialized preference, the caller's object
+  (untouched), the restored record, and garbage input (20 new checks, 254
+  total). Each new check fails against the previous `store.luau`.
+
 ## [0.12.0] - M4 (Action Packs) and terminal context
 
 ### Added
