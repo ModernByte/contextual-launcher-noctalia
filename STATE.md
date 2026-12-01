@@ -100,7 +100,8 @@
   floor/priority cap, pack action execution, pack reload searchable/not in Quick,
   lock sanitized on write and on read, caller snapshot untouched, garbage lock
   refused, a 0.12.0 record rewritten once, a value present but marked
-  unavailable rewritten too, a clean record left alone, unknown keys kept, `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
+  unavailable rewritten too, a clean record left alone, unknown keys kept,
+  `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
   `stripTransient` as the single definition of "transient").
 
 ## Decisions

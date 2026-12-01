@@ -31,13 +31,10 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
   `History.snapshotForRestore` and by the lock, so the two cannot drift apart.
   `Context.withLocked` replaces the snapshot object while sharing `fields`, and
   is covered behaviourally (`rawequal`), not by grepping the service.
-- Which checks are a regression gate and which merely pin existing behaviour:
-  against the previous commit of this branch only `legacy dirty record
-  rewritten` and `unknown key kept` fail; the rest pin behaviour that was
-  already correct. Running the new block against 0.12.0 aborts at
-  `Store.sanitizeLocked` (the function does not exist there), so it is not a
-  gate for that release — the clipboard checks fail loudly when the sanitizer
-  itself is reverted.
+- This block is not a regression gate for 0.12.0: running it against that
+  release aborts at `Store.sanitizeLocked`, which does not exist there. The
+  clipboard checks fail loudly when the sanitizer itself is reverted, which is
+  what the harness pins.
 - "Is there text to scrub" is not "is the field usable": a record whose clipboard
   value is present but marked `unavailable` still has a secret on disk, and is
   rewritten too. Unknown keys are carried through as they are, on purpose, so a
