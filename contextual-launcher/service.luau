@@ -15,6 +15,7 @@ local Inbox = require("./lib/inbox.luau")
 local Workflow = require("./lib/workflow.luau")
 local Memory = require("./lib/memory.luau")
 local Packs = require("./lib/packs.luau")
+local Provider = require("./lib/provider.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -26,7 +27,16 @@ local LIVE = "contextual/live"
 local INBOX = "contextual/inbox"
 local COMMAND = "contextual/command"
 
-local settings = { quick_limit = 5, enable_clipboard = true, debug = false, history_limit = 20, agent_configured = false }
+local settings = {
+  quick_limit = 5,
+  enable_clipboard = true,
+  debug = false,
+  history_limit = 20,
+  agent_configured = false,
+  -- Provider preferences are read from plugin.toml, never from a snapshot
+  -- (DATA-CONTRACTS "Integration API"). The default is the clipboard backend.
+  provider = Provider.normalize(nil),
+}
 
 local function readSettings()
   settings.quick_limit = math.max(1, math.min(5, noctalia.getConfig("quick_limit") or 5))
@@ -34,6 +44,20 @@ local function readSettings()
   settings.debug = noctalia.getConfig("debug") == true
   settings.history_limit = math.max(1, math.min(50, noctalia.getConfig("history_limit") or 20))
   settings.agent_configured = noctalia.getConfig("agent_configured") == true
+
+  local decode = nil
+  if noctalia.json and noctalia.json.decode then decode = noctalia.json.decode end
+  settings.provider = Provider.normalize({
+    kind = noctalia.getConfig("agent_provider"),
+    command = noctalia.getConfig("agent_command"),
+    endpoint = noctalia.getConfig("agent_endpoint"),
+    headers = noctalia.getConfig("agent_headers"),
+  }, decode)
+  if settings.provider.reason then
+    -- Never silent: an unusable provider falls back to the clipboard and says
+    -- why in the log, while the result line repeats it to the user.
+    noctalia.log("contextual: agent provider: " .. tostring(settings.provider.reason))
+  end
 end
 
 readSettings()
@@ -527,6 +551,75 @@ unlockSnapshot = function()
   publishActions()
 end
 
+-- Task Handoff dispatch (DATA-CONTRACTS "Integration API") ------------------
+-- `sendHandoff` is the only place that calls a provider. The order is
+-- deliberate: the payload is copied to the clipboard first, which *is* the
+-- clipboard backend and the safety net for every other backend. A configured
+-- `command`/`http` provider then receives exactly the previewed payload through
+-- `lib/provider.luau`; a failure is reported as "Kept on clipboard: ..." and the
+-- payload is never silently dropped.
+local function handoffPath()
+  local ok, dir = pcall(noctalia.pluginDataDir)
+  if not ok or type(dir) ~= "string" or dir == "" then return nil end
+  -- Fixed name, replaced in place: the provider reads one declared payload and
+  -- nothing else accumulates on disk.
+  return dir .. "/handoff.md"
+end
+
+local function sendHandoff(def, snap, done)
+  Actions.execute(def.id, snap, function(copied)
+    if copied.ok ~= true then
+      done(copied)
+      return
+    end
+
+    local provider = settings.provider or Provider.normalize(nil)
+    if provider.kind == "clipboard" then
+      -- An unset provider is the default and needs no explanation; a rejected
+      -- configuration is named in the result instead of failing silently.
+      if provider.reason ~= nil and provider.requested ~= nil then
+        local lines = {}
+        for _, line in ipairs(copied.lines or {}) do lines[#lines + 1] = line end
+        lines[#lines + 1] = "Kept on clipboard: " .. tostring(provider.reason)
+        copied.lines = lines
+      end
+      done(copied)
+      return
+    end
+
+    local path = handoffPath()
+    local text = Actions.handoff(def, snap)
+    if path == nil or Provider.writePayload(path, text) ~= true then
+      done({
+        ok = false,
+        lines = { "Kept on clipboard: could not write the payload file" },
+        message = "Could not write the handoff payload",
+        undo = copied.undo,
+      })
+      return
+    end
+
+    Provider.dispatch(provider, path, noctalia.runAsync, function(result)
+      done({
+        ok = result.ok,
+        lines = { result.message },
+        message = result.ok and nil or result.message,
+        undo = copied.undo,
+      })
+    end)
+  end)
+end
+
+-- The action router: agent actions go through the provider path, everything
+-- else keeps the existing execution contract.
+local function runAction(def, snap, done)
+  if Provider.routes(def) == "handoff" then
+    sendHandoff(def, snap, done)
+  else
+    Actions.execute(def.id, snap, done)
+  end
+end
+
 local function runNow(def, snap, runId)
   if def.id == "context.refresh" then
     refreshSnapshot()
@@ -580,7 +673,7 @@ local function runNow(def, snap, runId)
     title = def.label,
   })
 
-  Actions.execute(def.id, snap, function(result)
+  runAction(def, snap, function(result)
     if result.ok then
       lastUndo = result.undo
       rememberRun(def.id, snap)
@@ -594,6 +687,9 @@ local function runNow(def, snap, runId)
         canUndo = result.undo ~= nil,
       })
     else
+      -- A failed send may still have copied the payload first, so an existing
+      -- undo (restore the previous clipboard) is kept rather than hidden.
+      if result.undo ~= nil then lastUndo = result.undo end
       publishRun({
         mode = "error",
         runId = runId,
@@ -601,6 +697,7 @@ local function runNow(def, snap, runId)
         title = def.label,
         lines = result.lines or {},
         message = result.message,
+        canUndo = result.undo ~= nil,
       })
     end
     publishInbox()

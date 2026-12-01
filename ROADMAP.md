@@ -100,10 +100,13 @@ with the M4 integration API).
   a pack is data, never code.
 - [x] Community workflows — a community workflow is a workflow inside a pack;
   the same loader registers it, risk is computed as the max of its steps.
-- [ ] Integration API (real agent provider). The `AgentProvider` contract is
-  documented in `shared/DATA-CONTRACTS.md`; dispatch is not implemented yet.
-  Today a Task Handoff is copied to the clipboard (`clipboard` provider is the
-  only backend) and the result says so. Provider dispatch is the next task.
+- [x] Integration API (real agent provider) — 0.13.0. `lib/provider.luau`
+  implements the `AgentProvider` contract: `clipboard` (default), `command`
+  (argv template with `{{payload}}`) and `http` (`curl`, payload as POST body).
+  `sendHandoff` copies first, then dispatches; failures say
+  `Kept on clipboard: ...`. Not live-verified in this environment: the command
+  provider was not run against a real agent CLI and the http provider was not
+  sent to a real endpoint (see `docs/API-NOTES.md`).
 
 ## Guardrails
 

@@ -114,8 +114,9 @@ though a window was focused.
 | selection | — | unavailable | Noctalia exposes no selection getter |
 | clipboardText | `noctalia.clipboardText()` | verified | empty/disabled → unavailable |
 
-`git.push` is the only `external` action in the MVP; it previews the project,
-command, branch and remote and lists included/excluded data before running.
+`git.push` and the Task Handoff actions (`agent.explain`, `agent.send`) are
+`external`; they preview the payload (project/command/branch/remote, or the
+handoff fields) and list included/excluded data before running.
 
 ## Panel behaviour that differs from the product copy
 
@@ -207,6 +208,20 @@ command, branch and remote and lists included/excluded data before running.
   previous clipboard. `agent_configured` (default `false`) drives
   `agentConfigured` in `contextual/session`; the panel hides `agent` rows until
   it is on. IPC: `noctalia msg plugin ModernByte/contextual-launcher:service all execute agent.explain`.
+- Agent provider dispatch (0.13.0, `lib/provider.luau`) runs after that copy.
+  `sendHandoff` copies first and then, only for a configured `command` or `http`
+  provider, writes `handoff.md` in the plugin data dir and calls
+  `noctalia.runAsync(argv, cb, timeout)`. The payload is the previewed handoff;
+  `clipboardText` and env are never added. Success → `Sent to <label>`, any
+  failure or timeout → `Kept on clipboard: <reason>`; the risk stays `external`
+  and IPC still cannot skip the confirmation. The clipboard provider remains
+  the default, so 0.12.1 behaviour is unchanged when nothing is configured.
+- Provider settings use host-native types, observed in installed plugin
+  manifests and accepted by `noctalia plugins lint`: `agent_provider` is a
+  `select` (clipboard/command/http), `agent_command` is a `string_list`
+  (argv array, no whitespace splitting), `agent_endpoint` is a `string` and
+  `agent_headers` is a `string_map`. The settings UI was **not** exercised for
+  these keys in this environment.
 - IPC cannot bypass a confirmation for a single action. `onIpc("execute", id)`
   calls `executeAction(id, session.snapshot.id)` with no `forcePreview`;
   `Actions.needsPreview` always returns true for `modify`/`external`/`critical`,
@@ -229,11 +244,16 @@ command, branch and remote and lists included/excluded data before running.
 - No selection API: `selection` is always `unavailable`; the handoff adds a
   `Selection` section only if a future host provides it, and `agent.send`
   requires `file` instead of `selection`.
-- Provider integration is not implemented: a handoff is copied, never sent over
-  the network, and the result says so. The `AgentProvider` contract is documented
-  in `shared/DATA-CONTRACTS.md`; the clipboard is the only backend today.
-  Local Action Packs are implemented (0.12.0); a real provider dispatch is the
-  remaining M4 item.
+- Provider dispatch is implemented (0.13.0) but **not verified live here**: the
+  `command` provider was not run against a real agent CLI, and the `http`
+  provider was not sent to a real endpoint. The `curl` argv is checked
+  headlessly only (method, flags, header order, endpoint last), so its wire
+  behaviour is *by the documented `runAsync` contract, not verified*. A send
+  still always copies to the clipboard first, so a provider failure is
+  recoverable and the result says `Kept on clipboard: ...`.
+- The provider settings editor (`select` / `string_list` / `string_map`) was not
+  opened live; only the manifest lint and the pure `normalize` paths are
+  covered.
 - A workflow step cannot be killed mid-command: `Cancel` stops before the next
   step and reports the running step as cancelled when its command returns.
 - Built-in workflows are fixed data; the workflow composer is not implemented.

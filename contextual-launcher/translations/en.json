@@ -22,7 +22,28 @@
     },
     "agent_configured": {
       "label": "Agent configured",
-      "description": "Show Task Handoff rows for your agent. Handoffs are copied to the clipboard; provider integration is planned."
+      "description": "Show Task Handoff rows for your agent. A handoff is copied to the clipboard and, when a provider is configured below, sent to it."
+    },
+    "agent_provider": {
+      "label": "Agent provider",
+      "description": "Where a confirmed Task Handoff goes. Clipboard only copies it; command and http send it after the mandatory preview.",
+      "options": {
+        "clipboard": "Clipboard",
+        "command": "Command (argv)",
+        "http": "HTTP (curl)"
+      }
+    },
+    "agent_command": {
+      "label": "Provider command",
+      "description": "argv array for the command provider. One element must contain {{payload}}; it becomes the payload file path as a single argument."
+    },
+    "agent_endpoint": {
+      "label": "Provider endpoint",
+      "description": "HTTP(S) URL for the http provider. The payload is POSTed as the request body via curl."
+    },
+    "agent_headers": {
+      "label": "Provider headers",
+      "description": "Extra HTTP headers for the http provider, for example Authorization."
     }
   },
   "widget": {

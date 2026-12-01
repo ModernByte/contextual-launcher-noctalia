@@ -239,8 +239,11 @@ concern: the service owns execution, the palette owns filtering.
 - `Actions.preview` returns that text as preview lines plus `included` /
   `excluded`, so the mandatory `external` preview shows the exact bytes.
 - Execution copies the payload with `noctalia.copyToClipboard` and returns an
-  undo closure that restores the previous clipboard. There is no network call:
-  provider integration is M4 and is not faked.
+  undo closure that restores the previous clipboard. The service then routes
+  agent actions through `sendHandoff`, which dispatches to the configured
+  provider (`lib/provider.luau`: `command` argv or `http` via `curl`); the
+  clipboard stays the default backend and the safety net. A failed send leaves
+  the payload on the clipboard and says so — never a faked send.
 - `agent_configured` (setting, default `false`) is published as
   `agentConfigured` in `contextual/session`; the palette drops `agent` rows
   while it is off, so unconfigured agent actions never render as broken rows.

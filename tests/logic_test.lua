@@ -953,5 +953,383 @@ Actions.registerPacks({})
 Workflow.registerPacks({})
 eq("pack: core restored", Actions.get("pack.dev.tests"), nil)
 
+-- Integration API (0.13.0): AgentProvider dispatch. The pure decisions live in
+-- lib/provider.luau and the thin I/O layer takes the host `run` as an argument,
+-- so the whole dispatch path is exercised without a live Noctalia.
+local function providerTests()
+  local Provider = require("./lib/provider.luau")
+
+  local function has(text, needle)
+    return type(text) == "string" and text:find(needle, 1, true) ~= nil
+  end
+
+  -- default: the clipboard is always available and changes nothing from 0.12.1
+  local defProvider = Provider.normalize(nil)
+  eq("provider: default kind", defProvider.kind, "clipboard")
+  eq("provider: default id", defProvider.id, "clipboard")
+  eq("provider: default label", defProvider.label, "Clipboard")
+  eq("provider: default has no reason", defProvider.reason, nil)
+  eq("provider: explicit clipboard", Provider.normalize({ kind = "clipboard" }).kind, "clipboard")
+  eq("provider: empty kind is default", Provider.normalize({ kind = "" }).kind, "clipboard")
+
+  -- an unknown kind is never silent: clipboard plus the reason
+  local unknown = Provider.normalize({ kind = "carrier-pigeon" })
+  eq("provider: unknown kind falls back", unknown.kind, "clipboard")
+  check("provider: unknown kind reason", has(unknown.reason, "unknown provider kind"), unknown.reason)
+  eq("provider: unknown kind keeps requested", unknown.requested, "carrier-pigeon")
+
+  -- command: empty or missing argv, missing template
+  local noArgv = Provider.normalize({ kind = "command", command = {} })
+  eq("provider: empty argv falls back", noArgv.kind, "clipboard")
+  check("provider: empty argv reason", has(noArgv.reason, "argv"), noArgv.reason)
+  local noCommand = Provider.normalize({ kind = "command" })
+  eq("provider: missing command falls back", noCommand.kind, "clipboard")
+  check("provider: missing command reason", has(noCommand.reason, "argv"), noCommand.reason)
+  local noTemplate = Provider.normalize({ kind = "command", command = { "agent", "--file" } })
+  eq("provider: no template falls back", noTemplate.kind, "clipboard")
+  check("provider: no template reason", has(noTemplate.reason, "{{payload}}"), noTemplate.reason)
+  eq("provider: non-string argv falls back",
+    Provider.normalize({ kind = "command", command = { "agent", 5, "{{payload}}" } }).kind, "clipboard")
+  eq("provider: nul byte in argv falls back",
+    Provider.normalize({ kind = "command",
+      command = { "agent", "a" .. string.char(0) .. "b", "{{payload}}" } }).kind, "clipboard")
+
+  -- command: a valid template is kept as argv, never as a shell string
+  local cmdProvider = Provider.normalize({
+    kind = "command",
+    command = { "agent", "--file", "{{payload}}" },
+  })
+  eq("provider: command kind", cmdProvider.kind, "command")
+  eq("provider: command label", cmdProvider.label, "Command")
+  eq("provider: command argv kept", table.concat(cmdProvider.command.argv, "|"),
+    "agent|--file|{{payload}}")
+  eq("provider: command has no reason", cmdProvider.reason, nil)
+
+  -- http: endpoint must exist and be http(s), headers are a string map
+  local noEndpoint = Provider.normalize({ kind = "http" })
+  eq("provider: no endpoint falls back", noEndpoint.kind, "clipboard")
+  check("provider: no endpoint reason", has(noEndpoint.reason, "endpoint"), noEndpoint.reason)
+  eq("provider: file scheme falls back",
+    Provider.normalize({ kind = "http", endpoint = "file:///etc/passwd" }).kind, "clipboard")
+  eq("provider: flag endpoint falls back",
+    Provider.normalize({ kind = "http", endpoint = "-o /tmp/x" }).kind, "clipboard")
+  eq("provider: non-string endpoint falls back",
+    Provider.normalize({ kind = "http", endpoint = 5 }).kind, "clipboard")
+
+  local httpProvider = Provider.normalize({
+    kind = "http",
+    endpoint = "https://agent.example/handoff",
+    headers = { ["X-Agent"] = "demo", Authorization = "Bearer token" },
+  })
+  eq("provider: http kind", httpProvider.kind, "http")
+  eq("provider: http label", httpProvider.label, "HTTP")
+  eq("provider: header count", #httpProvider.headers, 2)
+  eq("provider: headers sorted deterministically", httpProvider.headers[1].name, "Authorization")
+  eq("provider: header value kept", httpProvider.headers[1].value, "Bearer token")
+  eq("provider: header second", httpProvider.headers[2].name, "X-Agent")
+  eq("provider: no headers is fine",
+    #Provider.normalize({ kind = "http", endpoint = "https://x" }).headers, 0)
+
+  -- header injection must not reach curl as a second header
+  eq("provider: crlf header falls back",
+    Provider.normalize({ kind = "http", endpoint = "https://x",
+      headers = { A = "b\r\nInjected: 1" } }).kind, "clipboard")
+  eq("provider: bad header name falls back",
+    Provider.normalize({ kind = "http", endpoint = "https://x",
+      headers = { ["bad name"] = "v" } }).kind, "clipboard")
+  eq("provider: array headers fall back",
+    Provider.normalize({ kind = "http", endpoint = "https://x", headers = { "bad" } }).kind, "clipboard")
+  eq("provider: nul byte in header falls back",
+    Provider.normalize({ kind = "http", endpoint = "https://x",
+      headers = { A = "v" .. string.char(0) } }).kind, "clipboard")
+  eq("provider: nul byte in endpoint falls back",
+    Provider.normalize({ kind = "http",
+      endpoint = "https://x/" .. string.char(0) }).kind, "clipboard")
+
+  -- A JSON string is accepted only when a decoder is passed. The service passes
+  -- noctalia.json.decode; this is the forward-compatible path for hand-edited
+  -- files. Native table settings never touch JSON.
+  local fakeDecode = function(raw)
+    if raw == '["agent","--file","{{payload}}"]' then
+      return { "agent", "--file", "{{payload}}" }
+    end
+    if raw == '{"X-Token":"t"}' then return { ["X-Token"] = "t" } end
+    return nil
+  end
+  local jsonCommand = Provider.normalize({
+    kind = "command",
+    command = '["agent","--file","{{payload}}"]',
+  }, fakeDecode)
+  eq("provider: json argv decoded", jsonCommand.kind, "command")
+  eq("provider: json argv element", jsonCommand.command.argv[3], "{{payload}}")
+  eq("provider: json argv without decoder falls back",
+    Provider.normalize({ kind = "command", command = '["a","{{payload}}"]' }).kind, "clipboard")
+  local jsonHeaders = Provider.normalize({
+    kind = "http", endpoint = "https://x", headers = '{"X-Token":"t"}',
+  }, fakeDecode)
+  eq("provider: json headers decoded", jsonHeaders.headers[1].name, "X-Token")
+  eq("provider: json headers without decoder fall back",
+    Provider.normalize({ kind = "http", endpoint = "https://x",
+      headers = '{"X-Token":"t"}' }).kind, "clipboard")
+
+  -- normalize never throws, whatever the settings file contains
+  eq("provider: number config", Provider.normalize(42).kind, "clipboard")
+  eq("provider: string config", Provider.normalize("http").kind, "clipboard")
+  eq("provider: numeric kind", Provider.normalize({ kind = 5 }).kind, "clipboard")
+  eq("provider: cyclic-ish config", Provider.normalize({ kind = "http", endpoint = {}, headers = 5 }).kind,
+    "clipboard")
+
+  -- renderCommand: {{payload}} becomes exactly one argv element
+  local rendered = Provider.renderCommand(cmdProvider, "/data/plugin dir/handoff.md")
+  eq("provider: render count", #rendered, 3)
+  eq("provider: payload is one argv element", rendered[3], "/data/plugin dir/handoff.md")
+  check("provider: path with a space is not split",
+    #rendered == 3 and has(rendered[3], " "), table.concat(rendered, "|"))
+  eq("provider: provider argv untouched", cmdProvider.command.argv[3], "{{payload}}")
+  local embedded = Provider.renderCommand(
+    Provider.normalize({ kind = "command", command = { "agent", "--file={{payload}}" } }),
+    "/tmp/a b.md")
+  eq("provider: embedded token stays one element", embedded[2], "--file=/tmp/a b.md")
+  eq("provider: embedded token does not add elements", #embedded, 2)
+  local noRender, noRenderWhy = Provider.renderCommand(
+    { kind = "command", command = { argv = { "agent" } } }, "/tmp/x")
+  eq("provider: render without template is nil", noRender, nil)
+  check("provider: render without template reason", has(noRenderWhy, "{{payload}}"), noRenderWhy)
+
+  -- curlArgv: POST, body from the file, one -H per header, endpoint last
+  local curl = Provider.curlArgv(httpProvider, "/tmp/handoff file.md")
+  eq("provider: curl binary", curl[1], "curl")
+  eq("provider: curl argv", table.concat(curl, " "),
+    "curl --fail --silent --show-error --max-time 20 -X POST"
+    .. " --data-binary @/tmp/handoff file.md"
+    .. " -H Authorization: Bearer token -H X-Agent: demo"
+    .. " https://agent.example/handoff")
+  eq("provider: curl endpoint last", curl[#curl], "https://agent.example/handoff")
+  eq("provider: curl data-binary is one element", curl[10], "@/tmp/handoff file.md")
+  eq("provider: curl no extra headers without config",
+    #Provider.curlArgv(Provider.normalize({ kind = "http", endpoint = "https://x" }), "/tmp/p"), 11)
+  local noCurl, noCurlWhy = Provider.curlArgv(cmdProvider, "/tmp/p")
+  eq("provider: curl rejects command provider", noCurl, nil)
+  check("provider: curl rejection reason", has(noCurlWhy, "http"), noCurlWhy)
+
+  -- plan: the single decision point
+  local clipPlan = Provider.plan(defProvider, "/tmp/p")
+  eq("plan: clipboard kind", clipPlan.kind, "clipboard")
+  eq("plan: clipboard timeout", clipPlan.timeout, 0)
+  eq("plan: clipboard argv", clipPlan.argv, nil)
+  local commandPlan = Provider.plan(cmdProvider, "/tmp/handoff.md")
+  eq("plan: command exec", commandPlan.kind, "exec")
+  eq("plan: command argv", commandPlan.argv[1], "agent")
+  eq("plan: command payload", commandPlan.argv[3], "/tmp/handoff.md")
+  eq("plan: command timeout", commandPlan.timeout, Provider.COMMAND_TIMEOUT)
+  local httpPlan = Provider.plan(httpProvider, "/tmp/handoff.md")
+  eq("plan: http exec", httpPlan.kind, "exec")
+  eq("plan: http timeout", httpPlan.timeout, Provider.HTTP_TIMEOUT)
+  eq("plan: http uses curl", httpPlan.argv[1], "curl")
+  local brokenPlan = Provider.plan({ kind = "command", command = { argv = { "agent" } } }, "/tmp/p")
+  eq("plan: invalid provider falls back", brokenPlan.kind, "clipboard")
+  check("plan: invalid provider reason", has(brokenPlan.reason, "{{payload}}"), brokenPlan.reason)
+  eq("plan: no provider", Provider.plan(nil, "/tmp/p").kind, "clipboard")
+
+  -- result: success and every failure name the clipboard
+  local okResult = Provider.result(cmdProvider, 0, "sent", "")
+  eq("result: ok", okResult.ok, true)
+  eq("result: success message", okResult.message, "Sent to Command")
+  eq("result: payload remains on the clipboard", okResult.keptOnClipboard, true)
+  eq("result: http label", Provider.result(httpProvider, 0, "", "").message, "Sent to HTTP")
+
+  local failResult = Provider.result(cmdProvider, 1, "", "boom\nmore")
+  eq("result: failure", failResult.ok, false)
+  eq("result: failure keeps clipboard", failResult.keptOnClipboard, true)
+  eq("result: failure message", failResult.message, "Kept on clipboard: boom")
+  check("result: failure message says kept", has(failResult.message, "Kept on clipboard"), failResult.message)
+  eq("result: stdout fallback",
+    Provider.result(cmdProvider, 2, "agent said no\n", "").message,
+    "Kept on clipboard: agent said no")
+  eq("result: no output uses exit code",
+    Provider.result(cmdProvider, 3, "", "").message,
+    "Kept on clipboard: exit code 3")
+  eq("result: no exit code", Provider.result(cmdProvider, nil, "", "").message,
+    "Kept on clipboard: no result from the provider")
+  local timedOut = Provider.result(httpProvider, 0, "", "", true)
+  eq("result: timeout is a failure", timedOut.ok, false)
+  eq("result: timeout keeps clipboard", timedOut.keptOnClipboard, true)
+  check("result: timeout message", has(timedOut.message, "timed out"), timedOut.message)
+  local longReason = Provider.result(cmdProvider, 1, "", string.rep("x", 400))
+  check("result: long stderr is capped", #longReason.message < 220, #longReason.message)
+
+  -- dispatch: thin I/O layer, `run` is injected so this is fully headless
+  local clipboardDone, clipboardRan = nil, false
+  Provider.dispatch(defProvider, "/tmp/p", function() clipboardRan = true end,
+    function(result) clipboardDone = result end)
+  eq("dispatch: clipboard never runs a process", clipboardRan, false)
+  eq("dispatch: clipboard result", clipboardDone.message, "Copied")
+
+  local sentArgv, sentTimeout, sentDone = nil, nil, nil
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", function(argv, cb, timeout)
+    sentArgv, sentTimeout = argv, timeout
+    cb({ exitCode = 0, stdout = "ok", stderr = "" })
+  end, function(result) sentDone = result end)
+  eq("dispatch: argv is the plan", table.concat(sentArgv, "|"), "agent|--file|/tmp/handoff.md")
+  eq("dispatch: timeout is the plan", sentTimeout, Provider.COMMAND_TIMEOUT)
+  eq("dispatch: success message", sentDone.message, "Sent to Command")
+  eq("dispatch: success keeps clipboard", sentDone.keptOnClipboard, true)
+
+  local failedDone = nil
+  Provider.dispatch(httpProvider, "/tmp/handoff.md", function(argv, cb)
+    cb({ exitCode = 22, stdout = "", stderr = "HTTP 500" })
+  end, function(result) failedDone = result end)
+  eq("dispatch: http failure", failedDone.ok, false)
+  eq("dispatch: http failure message", failedDone.message, "Kept on clipboard: HTTP 500")
+
+  local timeoutDone = nil
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", function(_, cb)
+    cb({ exitCode = 127, stdout = "", stderr = "", timedOut = true })
+  end, function(result) timeoutDone = result end)
+  eq("dispatch: timeout", timeoutDone.ok, false)
+  check("dispatch: timeout message", has(timeoutDone.message, "timed out"), timeoutDone.message)
+
+  local launchDone = nil
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", function() return false end,
+    function(result) launchDone = result end)
+  eq("dispatch: spawn failure", launchDone.ok, false)
+  check("dispatch: spawn failure message", has(launchDone.message, "could not start"), launchDone.message)
+
+  local throwDone = nil
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", function()
+    error("no runner")
+  end, function(result) throwDone = result end)
+  eq("dispatch: throwing run is caught", throwDone.ok, false)
+  check("dispatch: throwing run message", has(throwDone.message, "could not start"), throwDone.message)
+
+  local noRunDone = nil
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", nil,
+    function(result) noRunDone = result end)
+  eq("dispatch: missing run is a failure", noRunDone.ok, false)
+
+  local calls = 0
+  Provider.dispatch(cmdProvider, "/tmp/handoff.md", function(_, cb)
+    cb({ exitCode = 0 })
+    cb({ exitCode = 0 })
+  end, function() calls = calls + 1 end)
+  eq("dispatch: done called once", calls, 1)
+
+  -- writePayload: one fixed file, atomic replace, payload content only
+  local fs = {}
+  noctalia.pluginDataDir = function() return "/data/plugin" end
+  noctalia.writeFile = function(path, content) fs[path] = content; return true end
+  noctalia.renameFile = function(from, to)
+    if fs[from] == nil then return false end
+    fs[to] = fs[from]
+    fs[from] = nil
+    return true
+  end
+  noctalia.removeFile = function(path) fs[path] = nil end
+
+  local payloadText = "Task Handoff\nIntent: review\n"
+  eq("payload: write ok", Provider.writePayload("/data/plugin/handoff.md", payloadText), true)
+  eq("payload: content is exactly the payload", fs["/data/plugin/handoff.md"], payloadText)
+  eq("payload: temp file renamed away", fs["/data/plugin/handoff.md.tmp"], nil)
+  local fileCount = 0
+  for _ in pairs(fs) do fileCount = fileCount + 1 end
+  eq("payload: one file only", fileCount, 1)
+
+  eq("payload: overwrite ok", Provider.writePayload("/data/plugin/handoff.md", "second\n"), true)
+  eq("payload: overwritten in place", fs["/data/plugin/handoff.md"], "second\n")
+  fileCount = 0
+  for _ in pairs(fs) do fileCount = fileCount + 1 end
+  eq("payload: no accumulation", fileCount, 1)
+
+  noctalia.writeFile = function() return false end
+  eq("payload: write failure is reported", Provider.writePayload("/data/plugin/handoff.md", "x"), false)
+  noctalia.writeFile = function(path, content) fs[path] = content; return true end
+  eq("payload: non-string text refused", Provider.writePayload("/data/plugin/handoff.md", nil), false)
+  eq("payload: empty path refused", Provider.writePayload("", "x"), false)
+  eq("payload: directory failure is safe",
+    Provider.writePayload("/data/plugin/handoff.md", "x"), true)
+
+  -- privacy: the provider path reuses the previewed payload; clipboardText never
+  -- reaches the file, and the file holds nothing but that payload.
+  local providerSnap = {
+    fields = {
+      application = Context.field("VS Code", "compositor", "verified", "focused window"),
+      project = Context.field("/home/me/src/ModernByte", "extractor", "verified", "git"),
+      file = Context.field("/home/me/src/ModernByte/main.luau", "extractor", "verified", "title"),
+      clipboardText = Context.field("secret-token", "clipboard", "verified", "clipboard"),
+      selection = Context.unavailable("no selection API", "extractor"),
+    },
+  }
+  local providerPayload = Actions.handoff(explainDef, providerSnap)
+  eq("payload: write the handoff", Provider.writePayload("/data/plugin/handoff.md", providerPayload), true)
+  local writtenPayload = fs["/data/plugin/handoff.md"] or ""
+  eq("payload: file equals clipboard payload", writtenPayload, providerPayload)
+  check("payload: no clipboard secret", not has(writtenPayload, "secret-token"), writtenPayload)
+  check("payload: no selection section", not has(writtenPayload, "Selection:"), writtenPayload)
+  check("payload: has the declared fields", has(writtenPayload, "project:")
+    and has(writtenPayload, "file:") and has(writtenPayload, "application:"), writtenPayload)
+  check("payload: declares what was excluded", has(writtenPayload, "credentials"), writtenPayload)
+
+  -- Wiring: service.luau is not headless-loadable (host lifecycle, state), so the
+  -- glue is pinned by reading the source. The decisions themselves are covered
+  -- behaviourally above (normalize/renderCommand/curlArgv/plan/result/dispatch/
+  -- writePayload), which is the real proof; these checks only stop the wiring
+  -- from drifting away from the modules.
+  local function readSource(name)
+    local handle = io.open(root .. "/" .. name, "rb")
+    if handle == nil then return "" end
+    local text = handle:read("*a")
+    handle:close()
+    return text
+  end
+  local serviceSrc = readSource("service.luau")
+  local providerSrc = readSource("lib/provider.luau")
+  local manifestSrc = readSource("plugin.toml")
+
+  check("wire: service requires the provider", has(serviceSrc, 'require("./lib/provider.luau")'))
+  check("wire: sendHandoff is the single send point",
+    has(serviceSrc, "local function sendHandoff(def, snap, done)"))
+  check("wire: the router asks the provider layer",
+    has(serviceSrc, 'Provider.routes(def) == "handoff"')
+      and has(serviceSrc, "sendHandoff(def, snap, done)"))
+
+  -- Routing is a decision, not a string in another file: test it directly.
+  eq("route: agent action goes to the provider", Provider.routes({ id = "agent.send", category = "agent" }), "handoff")
+  eq("route: agent.explain goes to the provider", Provider.routes({ id = "agent.explain", category = "agent" }), "handoff")
+  eq("route: git.status stays local", Provider.routes({ id = "git.status", category = "git" }), "execute")
+  eq("route: universal action stays local", Provider.routes({ id = "context.lock", category = "context" }), "execute")
+  eq("route: a missing definition is not routed", Provider.routes(nil), "execute")
+  check("wire: copy happens before dispatch",
+    has(serviceSrc, "Actions.execute(def.id, snap, function(copied)"))
+  check("wire: clipboard provider returns the copied result",
+    has(serviceSrc, 'provider.kind == "clipboard"'))
+  check("wire: fixed handoff.md path", has(serviceSrc, 'dir .. "/handoff.md"'))
+  check("wire: payload file written before dispatch",
+    has(serviceSrc, "Provider.writePayload(path, text)"))
+  check("wire: dispatch uses the host runAsync",
+    has(serviceSrc, "Provider.dispatch(provider, path, noctalia.runAsync"))
+  check("wire: fallback reason shown in the result",
+    has(serviceSrc, '"Kept on clipboard: " .. tostring(provider.reason)'))
+  check("wire: no curl built in the service", not has(serviceSrc, '"curl"'), "curl belongs to provider.luau")
+  check("wire: no shell in the provider",
+    not has(providerSrc, "os.execute") and not has(providerSrc, "io.popen"))
+  check("wire: no clipboard read in the provider", not has(providerSrc, "noctalia.clipboardText"))
+  check("wire: provider posts the file as body", has(providerSrc, '"--data-binary"'))
+  check("wire: provider endpoint is validated", has(providerSrc, '"^https?://"'))
+
+  check("manifest: provider defaults to clipboard",
+    has(manifestSrc, 'key             = "agent_provider"')
+    and has(manifestSrc, 'default         = "clipboard"'))
+  check("manifest: command is a native string list",
+    has(manifestSrc, 'key             = "agent_command"')
+    and has(manifestSrc, 'type            = "string_list"'))
+  check("manifest: headers are a native string map",
+    has(manifestSrc, 'key             = "agent_headers"')
+    and has(manifestSrc, 'type            = "string_map"'))
+  check("manifest: version is 0.13.0", has(manifestSrc, 'version      = "0.13.0"'))
+
+end
+
+providerTests()
+
 print(("\n%d passed, %d failed"):format(pass, fail))
 os.exit(fail == 0 and 0 or 1)
