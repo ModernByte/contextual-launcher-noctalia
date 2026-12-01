@@ -77,8 +77,10 @@ end
 -- history and the lock cannot drift apart.
 
 -- Returns a preference whose snapshot is safe to store and to publish, or nil
--- when the record is not a snapshot at all. Unknown keys are carried through,
--- so a future field in `locked.json` is not silently dropped.
+-- when the record is not a snapshot at all. Unknown keys are carried through
+-- as they are, on purpose: a future `schema`/`version` in `locked.json` must
+-- not be silently dropped. The value was already in the file, so passing it
+-- back does not put anything new on disk.
 function M.sanitizeLocked(pref)
   if type(pref) ~= "table" then return nil end
   local snapshot = pref.snapshot
@@ -105,10 +107,12 @@ function M.loadLocked()
   -- in memory is not enough: rewrite the file once, so the secret does not
   -- survive until the next lock/unlock.
   local stored = raw.snapshot and raw.snapshot.fields or {}
-  local dirtyClipboard = stored.clipboardText
-  local dirtySelection = stored.selection
-  local wasDirty = (dirtyClipboard ~= nil and Context.available(dirtyClipboard))
-      or (dirtySelection ~= nil and Context.available(dirtySelection))
+  -- "Is there text to scrub", not "is the field usable": a record whose value
+  -- is present but marked unavailable still has a secret on disk.
+  local function hasText(f)
+    return type(f) == "table" and type(f.value) == "string" and f.value ~= ""
+  end
+  local wasDirty = hasText(stored.clipboardText) or hasText(stored.selection)
   if wasDirty then M.saveLocked(clean) end
   return clean
 end

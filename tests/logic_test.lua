@@ -478,6 +478,9 @@ eq("lock: caller snapshot untouched", lockSnap.fields.clipboardText.value, "hunt
 -- sitting on disk.
 local writesBefore = lockWrites
 local restoredPref = Store.loadLocked()
+-- The rewrite is a write of its own; other checks below must not look at a
+-- later one by accident.
+local rewrite = lockWrite
 check("lock: restored", restoredPref ~= nil)
 eq("lock: restored clipboard cleared", restoredPref.snapshot.fields.clipboardText.value, nil)
 eq("lock: restored selection cleared", restoredPref.snapshot.fields.selection.value, nil)
@@ -485,7 +488,7 @@ eq("lock: restored file kept", restoredPref.snapshot.fields.file.value, snapshot
 eq("lock: restored valid", restoredPref.valid, true)
 eq("lock: restored lockedAt", restoredPref.lockedAt, 7)
 eq("lock: legacy dirty record rewritten", lockWrites, writesBefore + 1)
-eq("lock: the rewrite is clean", lockWrite.value.snapshot.fields.clipboardText.value, nil)
+eq("lock: the rewrite is clean", rewrite.value.snapshot.fields.clipboardText.value, nil)
 
 -- a clean record is not rewritten on every start
 local cleanRead = Store.read
@@ -494,6 +497,24 @@ local writesBeforeClean = lockWrites
 Store.loadLocked()
 eq("lock: a clean record is left alone", lockWrites, writesBeforeClean)
 Store.read = cleanRead
+
+-- a value that is present but marked unavailable still has a secret on disk:
+-- "is there text to scrub" is not "is the field usable"
+local hiddenSecret = Context.deepCopySnapshot(lockSnap)
+hiddenSecret.fields.selection = Context.unavailable("stale", "user")
+hiddenSecret.fields.clipboardText = {
+  value = "hunter2 secret", source = "clipboard",
+  confidenceState = "unavailable", reason = "stale",
+}
+Store.read = function(_, fallback) return { snapshot = hiddenSecret, lockedAt = 7 }, fallback end
+local writesBeforeHidden = lockWrites
+local hiddenPref = Store.loadLocked()
+eq("lock: hidden secret rewritten", lockWrites, writesBeforeHidden + 1)
+eq("lock: hidden secret cleared in memory", hiddenPref.snapshot.fields.clipboardText.value, nil)
+eq("lock: hidden secret cleared on disk", lockWrite.value.snapshot.fields.clipboardText.value, nil)
+Store.read = function(_, fallback)
+  return { snapshot = lockSnap, lockedAt = 7, valid = true }, fallback
+end
 
 -- a record that is not a snapshot is refused whole, not half-loaded
 eq("lock: garbage refused", Store.sanitizeLocked({ snapshot = "nope" }), nil)

@@ -87,7 +87,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 270 pure-logic checks (title parsing incl. terminal
+- `tests/logic_test.lua` — 273 pure-logic checks (title parsing incl. terminal
   directory hints, remote normalization, niri reducer, candidates, Quick cap,
   pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
   ordering, universal fallback, risk policy, preview/undo contract, history
@@ -99,8 +99,8 @@
   context, terminal shell-tree resolution, pack validation/namespacing/risk
   floor/priority cap, pack action execution, pack reload searchable/not in Quick,
   lock sanitized on write and on read, caller snapshot untouched, garbage lock
-  refused, a 0.12.0 record rewritten once, a clean record left alone, unknown
-  keys kept, `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
+  refused, a 0.12.0 record rewritten once, a value present but marked
+  unavailable rewritten too, a clean record left alone, unknown keys kept, `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
   `stripTransient` as the single definition of "transient").
 
 ## Decisions
