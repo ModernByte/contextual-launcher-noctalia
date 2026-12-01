@@ -58,9 +58,30 @@ for _, def in ipairs(defs) do
   def.stepCount = #def.steps
 end
 
-M.defs = defs
+local coreDefs = defs
+
+-- Pack workflows (M4) arrive already validated and risk-computed by
+-- lib/packs.luau. Registration never replaces a core workflow.
+function M.registerPacks(packWorkflows)
+  local all, byId = {}, {}
+  for _, def in ipairs(coreDefs) do
+    all[#all + 1] = def
+    byId[def.id] = def
+  end
+  for _, def in ipairs(packWorkflows or {}) do
+    if byId[def.id] == nil then
+      all[#all + 1] = def
+      byId[def.id] = def
+    end
+  end
+  M.defs = all
+  M.byId = byId
+  return #all - #coreDefs
+end
+
+M.defs = coreDefs
 M.byId = {}
-for _, def in ipairs(defs) do M.byId[def.id] = def end
+for _, def in ipairs(coreDefs) do M.byId[def.id] = def end
 
 function M.get(id)
   return M.byId[id]
@@ -74,6 +95,7 @@ function M.newRun(def, snapshotId, runId)
       label = step.label,
       kind = step.kind,
       riskLevel = step.riskLevel,
+      command = step.command,
       status = "pending",
       lines = {},
     }

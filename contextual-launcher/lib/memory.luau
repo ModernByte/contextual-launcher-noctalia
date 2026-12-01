@@ -155,6 +155,7 @@ function M.trackable(actionId)
   if type(actionId) ~= "string" then return false end
   if actionId:find("^context%.") then return false end
   if actionId:find("^memory%.") then return false end
+  if actionId:find("^packs%.") then return false end
   return true
 end
 

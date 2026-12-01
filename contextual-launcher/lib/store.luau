@@ -141,4 +141,12 @@ function M.clearMemory()
   M.remove("memory.json")
 end
 
+function M.loadPacks()
+  return M.read("packs.json", nil)
+end
+
+function M.savePacks(value)
+  return M.write("packs.json", value)
+end
+
 return M

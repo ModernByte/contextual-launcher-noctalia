@@ -14,6 +14,7 @@ local History = require("./lib/history.luau")
 local Inbox = require("./lib/inbox.luau")
 local Workflow = require("./lib/workflow.luau")
 local Memory = require("./lib/memory.luau")
+local Packs = require("./lib/packs.luau")
 
 local PANEL_ID = "ModernByte/contextual-launcher:palette"
 
@@ -74,6 +75,28 @@ local function log(message)
     noctalia.log("contextual: " .. tostring(message))
   end
 end
+
+-- Local Action Packs (M4): packs.json in the plugin data dir. Pure validation
+-- lives in lib/packs.luau; this is the only writer that registers the result.
+local packs = {}
+local function reloadPacks()
+  local sanitized = Packs.sanitize(Store.loadPacks())
+  local actions = Actions.registerPacks(Packs.actions(sanitized))
+  local workflows = Workflow.registerPacks(Packs.workflows(sanitized))
+  packs = sanitized
+  local summary = Packs.summary(packs)
+  log(string.format("packs: %d packs, %d actions, %d workflows",
+    summary.packs, summary.actions, summary.workflows))
+  return {
+    ok = true,
+    lines = {
+      string.format("%d pack(s) loaded", summary.packs),
+      string.format("%d action(s), %d workflow(s) registered", actions, workflows),
+    },
+  }
+end
+
+reloadPacks()
 
 local function publishStatus(state, reason)
   noctalia.state.set(STATUS, { seq = nextSeq(), state = state, reason = reason })
@@ -519,6 +542,20 @@ local function runNow(def, snap, runId)
       title = def.label,
       ok = true,
       lines = { "Action memory cleared" },
+      canUndo = false,
+    })
+    return
+  end
+  if def.id == "packs.reload" then
+    local result = reloadPacks()
+    publishActions()
+    publishRun({
+      mode = "result",
+      runId = runId,
+      actionId = def.id,
+      title = def.label,
+      ok = result.ok,
+      lines = result.lines,
       canUndo = false,
     })
     return

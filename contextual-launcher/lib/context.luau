@@ -273,6 +273,20 @@ function M.parseTitle(title)
   return nil, nil
 end
 
+-- A terminal title usually carries the shell's directory ("~/DEV/app - fish",
+-- "user@host: /srv/app"). Return the first path-looking segment; it is only a
+-- hint - the caller still has to verify that it exists and is a repository.
+-- A file path is returned as-is too: `git -C <file>` fails and the caller falls
+-- back to the process tree, so nothing is guessed from it.
+function M.parseTitleDir(title)
+  if title == nil or title == "" then return nil end
+  local t = tostring(title)
+  local candidate = t:match("(~/[%w%._%-/]+)") or t:match("(/%w[%w%._%-/]*)")
+  if candidate == nil then return nil end
+  if not M.isAbsolutePath(candidate) then return nil end
+  return candidate
+end
+
 function M.normalizeRemote(url)
   if url == nil then return nil end
   local s = M.trim(url)

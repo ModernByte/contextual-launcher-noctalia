@@ -33,15 +33,27 @@
 - `contextual-launcher/widget.luau` — ambient project + confidence indicator;
   click summons the palette, right click refreshes live context.
 - `lib/context.luau` — ContextField/Snapshot helpers, title/remote parsing,
-  app classification and `parseTitle` that rejects version-like tokens.
+  app classification and `parseTitle` that rejects version-like tokens;
+  `parseTitleDir` extracts a directory hint from a terminal title.
 - `lib/compositor.luau` — niri + Hyprland event reducer.
-- `lib/enrich.luau` — terminal cwd, editor cwd fallback, git root, project-name
-  and file resolution; one shared `resolveFromCwd` path.
+- `lib/enrich.luau` — terminal cwd resolved via the shell's descendants (not
+  just the emulator's cwd), editor cwd fallback, git root, project-name and
+  file resolution; per-window title path takes precedence so Kitty and Ghostty
+  (single-process emulators, shell is a worker-thread child) resolve the right
+  repo; a non-repo title falls back to the shell tree, then to the emulator cwd.
 - `lib/actions.luau` — Action Registry, risk levels, previews, execution,
-  `needsPreview(def, forcePreview)`, and `runWorkflowStep` (git status / diff
-  stat / diff / inbox capture).
+  `needsPreview(def, forcePreview)`, `runWorkflowStep` (git status / diff
+  stat / diff / inbox capture), pack command execution (argv arrays validated
+  by `lib/packs.luau`, `terminal` flag, risk floor `modify`), maintenance
+  commands (`memory.reset`, `packs.reload`) that are search-only and never
+  remembered or in Quick.
+- `lib/packs.luau` — pure Action Pack validation (M4): namespaced ids
+  (`pack.<pack>.<local>`), risk floor (`modify` can never be under-declared),
+  computed workflow risk = max of steps, argv-only commands (no shell strings),
+  bounded sizes (8 packs, 40 actions, 10 workflows, 8 steps, 16 args, 1 KB arg).
 - `lib/workflow.luau` — built-in workflow definitions (data), run creation,
-  current step, per-step risk gating.
+  current step, per-step risk gating; `registerPacks` merges pack workflows
+  without shadowing core workflows.
 - `lib/memory.luau` — Action Memory: scoped keys (`app:` / `project:`), bounded
   record/trim/sanitize, score bonus, `trackable` policy.
 - `lib/score.luau` — ranking, Quick cap (actions only), pinned shortcuts,
@@ -70,7 +82,17 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 179 pure-logic checks.
+- `tests/logic_test.lua` — 234 pure-logic checks (title parsing incl. terminal
+  directory hints, remote normalization, niri reducer, candidates, Quick cap,
+  pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
+  ordering, universal fallback, risk policy, preview/undo contract, history
+  identity/dedupe/ring, previous lookup and diff, restore snapshot, find, inbox
+  shape/ring/remove/find, inbox execute + undo, editor cwd fallback, Wayland
+  VS Code id, workflow definitions/risk/current/candidates, Quick excludes
+  workflows, intent phrases/order/ambiguity/no resurrection, handoff sections,
+  no clipboard leak, copy + undo, `validateLocked` matrix, universal-only stale
+  context, terminal shell-tree resolution, pack validation/namespacing/risk
+  floor/priority cap, pack action execution, pack reload searchable/not in Quick).
 
 ## Decisions
 
@@ -202,6 +224,16 @@
 - Live lock/refresh: locked a real git project, removed the directory,
   `refresh` → `locked context invalid: project closed` and only universal
   commands remained; **0 ui-tree warnings**.
+- Live terminal context: Kitty and Ghostty (single-process emulators, shell is a
+  worker-thread child) no longer resolve to the emulator's launch cwd — the
+  shell's cwd is resolved via the process tree, verified live: `fish` in Kitty
+  with `cd ~/DEV/contextual-launcher/noctalia` shows `Detected project: noctalia`
+  for every project row (`Open terminal`, `Open terminal here`, `Git status`,
+  `Open on GitHub`, `Copy project path`). Alacritty resolves identically. A
+  title that carries a directory (`~/DEV/contextual-launcher/noctalia - fish`)
+  wins per-window; a non-repo title falls back to the shell tree, then to the
+  emulator cwd; a file name in the title is never treated as a directory.
+  **0 ui-tree warnings**.
 - Harness additions: intent phrases/word order/ambiguity/no resurrection,
   handoff sections, no clipboard leak, copy + undo, `validateLocked` matrix,
   universal-only stale context, pin stability under memory bonus — **179/179 pass**.
@@ -269,10 +301,12 @@ Fixed in 0.11.0:
 
 ## Next
 
-1. Merge the M3c PR, tag `v0.11.0` (M3 complete: Action Memory + Intent search
-   + Task Handoff).
-2. M4: local Action Pack loading, plugin SDK surface, community workflows,
-   integration API (real agent provider — the handoff payload is ready for it).
+1. `fix/terminal-cwd`: branch → PR → merge → tag `v0.11.1` (PATCH: terminal
+   project resolution via shell cwd / title dir; no product-spec change).
+2. M4: local Action Pack loading (`lib/packs.luau` done; `packs.reload` command
+   + `packs.json` in the plugin data dir), plugin SDK surface, community
+   workflows, integration API (real agent provider — the handoff payload is
+   ready for it).
 3. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
    memory bonus, degraded fallback after a service restart.
 4. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no

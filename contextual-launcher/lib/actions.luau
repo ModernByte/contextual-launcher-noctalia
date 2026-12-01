@@ -10,7 +10,9 @@ local Inbox = require("./inbox.luau")
 
 local M = {}
 
-M.defs = {
+-- Core definitions are fixed data. Packs (M4) are registered on top of them at
+-- runtime by the service; `M.defs` is always core + registered packs.
+local coreDefs = {
   {
     id = "file.copy-path",
     label = "Copy file path",
@@ -243,6 +245,20 @@ M.defs = {
     priority = 2,
   },
   {
+    id = "packs.reload",
+    label = "Reload action packs",
+    description = "Re-read packs.json and register its actions and workflows",
+    icon = "refresh",
+    category = "packs",
+    aliases = { "reload packs", "action packs", "packs" },
+    riskLevel = "local",
+    requiredContext = {},
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 1,
+  },
+  {
     id = "agent.explain",
     label = "Prepare handoff: explain",
     description = "Preview and copy a Task Handoff (intent: explain) for your agent",
@@ -309,8 +325,29 @@ function M.handoff(def, snap)
 end
 
 M.byId = {}
-for _, def in ipairs(M.defs) do
+for _, def in ipairs(coreDefs) do
   M.byId[def.id] = def
+end
+M.defs = coreDefs
+
+-- Pack registration (M4). Definitions come from lib/packs.luau, which has
+-- already validated risk floors, argv shape and namespacing. A pack id can
+-- never replace a core action: collisions are skipped.
+function M.registerPacks(packDefs)
+  local all, byId = {}, {}
+  for _, def in ipairs(coreDefs) do
+    all[#all + 1] = def
+    byId[def.id] = def
+  end
+  for _, def in ipairs(packDefs or {}) do
+    if byId[def.id] == nil then
+      all[#all + 1] = def
+      byId[def.id] = def
+    end
+  end
+  M.defs = all
+  M.byId = byId
+  return #all - #coreDefs
 end
 
 function M.get(id)
@@ -319,6 +356,9 @@ end
 
 function M.reason(def, snap)
   local f = snap.fields
+  if def.pack then
+    return "From pack: " .. tostring(def.packName or "local")
+  end
   if def.category == "file" and Context.available(f.file) then
     return "Detected file: " .. tostring(Context.basename(f.file.value))
   end
@@ -373,6 +413,18 @@ function M.preview(def, snap)
     lines = Context.splitLines(text)
     included = includedFields
     excluded = M.HANDOFF_EXCLUDED
+  elseif def.pack and def.command then
+    local present = {}
+    for _, name in ipairs(def.requiredContext or {}) do
+      if Context.available(snap.fields[name]) then present[#present + 1] = name end
+    end
+    lines = {
+      "Pack       " .. tostring(def.packName or "local"),
+      "Command    " .. table.concat(def.command.argv, " "),
+      "Runs in    " .. (def.command.terminal and "a terminal" or "the background"),
+      "Risk       " .. tostring(def.riskLevel),
+    }
+    included = present
   else
     lines = { def.description or def.label }
   end
@@ -422,6 +474,35 @@ local function runDetached(argv, done, label)
     ok = launched == true,
     lines = { launched == true and (label or "Launched") or ("Could not launch " .. tostring(argv[1])) },
   })
+end
+
+-- Pack commands (M4) are argv arrays validated by lib/packs.luau. `terminal`
+-- opens a real terminal; otherwise output is captured like `git status`.
+local function runCommand(cmd, done)
+  if type(cmd) ~= "table" or type(cmd.argv) ~= "table" or #cmd.argv == 0 then
+    finish(done, { ok = false, lines = { "Command is not runnable" } })
+    return
+  end
+  if cmd.terminal then
+    local parts = {}
+    for _, arg in ipairs(cmd.argv) do parts[#parts + 1] = Context.shellQuote(arg) end
+    local launched = noctalia.runInTerminal(table.concat(parts, " "))
+    finish(done, {
+      ok = launched == true,
+      lines = launched == true
+        and { "Launched in terminal", table.concat(cmd.argv, " ") }
+        or { "Could not open a terminal" },
+    })
+    return
+  end
+  noctalia.runAsync(cmd.argv, function(res)
+    local lines = Context.splitLines(res.stdout)
+    for _, line in ipairs(Context.splitLines(res.stderr)) do lines[#lines + 1] = line end
+    if #lines == 0 then
+      lines = { res.exitCode == 0 and "Command finished" or "Command failed" }
+    end
+    finish(done, { ok = res.exitCode == 0, lines = lines })
+  end, cmd.timeout or 30000)
 end
 
 function M.execute(id, snap, done)
@@ -537,6 +618,11 @@ function M.execute(id, snap, done)
     return
   end
 
+  if def.pack then
+    runCommand(def.command, done)
+    return
+  end
+
   if id == "agent.explain" or id == "agent.send" then
     -- Task Handoff: the preview already showed the exact payload. Running the
     -- action copies that payload so it can be pasted into the configured
@@ -567,6 +653,11 @@ end
 function M.runWorkflowStep(step, snap, done)
   local project = Context.available(snap.fields.project)
     and tostring(snap.fields.project.value) or nil
+
+  if step.kind == "command" then
+    runCommand(step.command, done)
+    return
+  end
 
   if step.kind == "inbox-capture" then
     M.execute("inbox.capture", snap, done)
