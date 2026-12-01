@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.10.0` |
-| Фаза | M3 — Action Memory + Intent search готовы |
-| Ветка | `main` (закоммичено direkt в main) |
+| Плагин | `0.11.0` |
+| Фаза | M3 — Action Memory + Intent search + Task Handoff готовы |
+| Ветка | `feat/m3c-task-handoff` → PR → `main` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,9 +15,9 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M3b: Intent search (phrase → workflow/action boost, never auto-runs) | done | `main` (v0.10.0) |
-| reviewer | pending (M3b code review) | open | `main` |
-| qa | harness 142/142 pass | done | `main` |
+| implementer | M3c: Task Handoff + review fixes (honest copy, no selection dead row, i18n) | done | `feat/m3c-task-handoff` |
+| reviewer | payload only declared fields, no fake send, rows hidden, i18n keys | done | `feat/m3c-task-handoff` |
+| qa | lint + harness (179) + live: handoff copy/undo, hide/show, lock matrix | done | `feat/m3c-task-handoff` |
 
 ## Implemented
 
@@ -50,17 +50,27 @@
   map (M3b).
 - `lib/intent.luau` — phrase intent: every token must be present, word order
   free; ambiguous input boosts nothing; intent only reorders Command Mode.
+- `lib/actions.luau` — agent actions `agent.explain` (requires `project`) and
+  `agent.send` (requires `file`), both External; `Actions.handoff` builds the
+  structured Task Handoff and `Actions.preview` exposes its lines plus
+  `included` / `excluded`; execution copies exactly that payload (Undo restores
+  the previous clipboard).
+- `service.luau` — `agent_configured` setting; `agentConfigured` published in
+  session state so the panel can hide agent rows when no agent is configured.
+- `panel.luau` — hides agent category rows when `session.agentConfigured ~= true`.
+- `lib/context.luau` — `validateLocked(snap)` (project/file still on disk) used by
+  the service for locked snapshots and exercised by the harness.
 - `lib/store.luau` — atomic JSON read/write in `pluginDataDir()`; pins, lock,
-  situation history (`history.json`).
+  situation history (`history.json`), inbox, action memory (`memory.json`).
 - `lib/history.luau` — compact situation records, identity key, dedupe, ring
   buffer, previous lookup, Context Diff, `snapshotForRestore`, `find`.
 - `lib/inbox.luau` — capture items, label, ring buffer and removal (pure);
   `inbox.capture` is a `modify` action with preview and undo.
 - Context Mode: diff block, recent situation list with click-to-restore and
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
-- `translations/en.json`, `translations/ru.json`.
+- `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 132 pure-logic checks.
+- `tests/logic_test.lua` — 179 pure-logic checks.
 
 ## Decisions
 
@@ -98,6 +108,18 @@
 - Memory stores ids and scope keys only; meta commands (`context.*`,
   `memory.*`) are not remembered, and only successful runs are recorded.
 - `memory.reset` is a maintenance command: searchable, never in Quick.
+- Intent search only reorders Command Mode: a phrase boost (`2500`) is weaker
+  than an exact alias (`4000`), ambiguous input boosts nothing, and an intent
+  can never resurrect a candidate that the snapshot does not support.
+- Agent rows are hidden while `agent_configured` is off, so no broken rows
+  appear by default (UX-SPEC "Agent unavailable").
+- The Task Handoff payload is built from declared snapshot fields that actually
+  exist; `selection` is included only when the host provides it, and clipboard
+  text / env / credentials are always listed as excluded.
+- There is no fake send: running a handoff action copies the exact payload and
+  says so; provider integration is M4.
+- `agent.send` requires `file`, not `selection`, because Noctalia exposes no
+  selection getter — a `selection` requirement would hide the row forever.
 - Pins address action definitions, so `Ctrl+P` is ignored on a workflow row.
 - `Alt+Enter` remains blocked on a `DATA-CONTRACTS.md` alternate-action field.
 - Pins stay inline (sort first, pin glyph, visible `Ctrl+N`, `Ctrl+P` toggle):
@@ -167,6 +189,22 @@
 - Harness additions: memory scoping (app vs project vs other app), per-scope cap,
   ceiling, bounds (scopes/actions), reset, `trackable` policy, pins untouched,
   reset command searchable and absent from Quick — **132/132 pass**.
+- Live intent search: typing `prepare this file for review` in Command Mode put
+  `Review changes` first; a weak `review` left the plain candidate list
+  unchanged and ran nothing; **0 ui-tree warnings**.
+- Live Task Handoff (agent setting on): the row `Prepare handoff: explain`
+  appeared, the preview showed `Intent / Snapshot / Constraints / Expected
+  result` plus `Included` and `Excluded`, confirming produced
+  `Task Handoff copied`, `wl-paste` contained the exact payload and `Undo` was
+  offered; **0 ui-tree warnings**, no `missing glyph` warnings.
+- Live agent visibility (setting off): `explain` showed `No matching actions`
+  again — the row is hidden, other actions are unchanged.
+- Live lock/refresh: locked a real git project, removed the directory,
+  `refresh` → `locked context invalid: project closed` and only universal
+  commands remained; **0 ui-tree warnings**.
+- Harness additions: intent phrases/word order/ambiguity/no resurrection,
+  handoff sections, no clipboard leak, copy + undo, `validateLocked` matrix,
+  universal-only stale context, pin stability under memory bonus — **179/179 pass**.
 
 ## Reviewer findings
 
@@ -210,14 +248,34 @@ Fixed in 0.8.0:
 - **Critical step** (`panel.luau`): `Enter` no longer confirms a `critical`
   workflow step (primary button only), matching the action rule.
 
+Fixed in 0.11.0:
+
+- **Fake send** (`lib/actions.luau`): the first Task Handoff stub returned
+  `ok = true` / `Sent to agent (configured provider)` without any provider.
+  It now copies the exact handoff payload and says so; nothing pretends to
+  reach the network.
+- **Dead row** (`lib/actions.luau`): `agent.send` required `selection`, which
+  the host never provides, so the row could never appear. It requires `file`
+  now, and `selection` is added to the payload only when available.
+- **Inaccurate preview** (`lib/actions.luau`): `included` listed `selection`
+  unconditionally. It is now derived from the fields actually present.
+- **Missing i18n** (`translations/en.json`, `ru.json`): the `agent_configured`
+  setting had no label/description; both locales now define them.
+- **Unshipped icon** (`lib/actions.luau`): `agent` is not in the host icon set;
+  the row uses `arrow-up-right`.
+- **Untested copy path** (`tests/logic_test.lua`): the harness now mocks
+  `clipboardText` / `copyToClipboard`, so the handoff payload, the copy and the
+  undo restore are checked headlessly.
+
 ## Next
 
-1. reviewer: approve M3b intent search (lib/intent.luau, search.luau boost,
-   panel.luau wiring, icon fixes). No product-spec change.
-2. M3 done (Action Memory + Intent search). Then Task Handoff: External
-   preview with included/excluded fields, agent rows hidden when no agent is
-   configured.
-3. Dry-run remaining live QA: lock/refresh matrix, degraded fallback,
-   multi-monitor, `Ctrl+1..5` stable after re-ranking.
+1. Merge the M3c PR, tag `v0.11.0` (M3 complete: Action Memory + Intent search
+   + Task Handoff).
+2. M4: local Action Pack loading, plugin SDK surface, community workflows,
+   integration API (real agent provider — the handoff payload is ready for it).
+3. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
+   memory bonus, degraded fallback after a service restart.
 4. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
    alternate-action field).
+5. After Noctalia reaches its final version, port the same product to Omarchy
+   (QML/Quickshell) against the shared spec.

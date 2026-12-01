@@ -5,6 +5,39 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.11.0] - M3 (Task Handoff)
+
+### Added
+- **Task Handoff actions** (`lib/actions.luau`): `agent.explain` (External,
+  requires `project`) and `agent.send` (External, requires `file`) join the
+  Action Registry. `Actions.handoff` builds the structured payload from
+  `PRODUCT.md` §9 — `Intent`, `Snapshot`, optional `Selection`, `Constraints`,
+  `Expected result` — and only from snapshot fields that actually exist.
+- **Explicit payload preview**: the preview shows the handoff itself plus
+  `included` (declared fields present in this snapshot) and `excluded`
+  (clipboard text, environment variables, credentials, other open files).
+  Running the action copies that exact payload, so it can be pasted into the
+  agent; Undo restores the previous clipboard.
+- **Agent visibility**: the service publishes `agentConfigured` (from the new
+  `agent_configured` setting); the panel hides agent rows while no agent is
+  configured, so they never appear as broken rows. Other actions are unchanged.
+- **Locked-context validation** is now a pure function (`Context.validateLocked`)
+  instead of a service-local duplicate, so the lock/refresh matrix is testable
+  headlessly.
+
+### Notes
+- `agent.send` requires `file`, not `selection`: Noctalia exposes no selection
+  getter, so requiring it would hide the row forever. `selection` joins the
+  handoff only when the host actually provides it.
+- Provider integration (a real network send) is M4. This release never fakes
+  one: the handoff is copied to the clipboard and the result says so.
+- Icon names the host does not ship were replaced (`git-push` → `upload`,
+  `undo` → `arrow-back-up`); the `missing glyph` warnings are gone.
+- Live QA: lock/refresh with a closed project shows
+  `locked context invalid: project closed` and only universal commands;
+  enabling the agent setting renders the handoff preview and copies the payload;
+  disabling it hides the rows again — **0 ui-tree warnings**.
+
 ## [0.10.0] - M3 (Intent search)
 
 ### Added

@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.9.0 (M3)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.11.0 (M3 complete)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -28,14 +28,15 @@ contextual-launcher-noctalia/      # this repository
 
 ## Plugin status
 
-`0.9.0` implements the MVP plus M1, M2 and the first M3 slice from
+`0.11.0` implements the MVP plus M1, M2 and M3 from
 [docs/PRODUCT.md](docs/PRODUCT.md) §13 on
 Noctalia: one panel with Quick / Command / Context, a frozen snapshot, ranked
-actions, alias + fuzzy search, pinned shortcuts, preview + risk for `git.push`,
-lock/unlock, unavailable/degraded fallback, Context Diff, situation history with
-Timeline jump-back, Inbox capture and a triage panel, built-in workflows with
-per-step status, cancel and retry-step, and local Action Memory that is scoped
-per app/project and resettable in one command. Verified host facts and known
+actions, alias + fuzzy + intent search, pinned shortcuts, preview + risk for
+`git.push`, lock/unlock, unavailable/degraded fallback, Context Diff, situation
+history with Timeline jump-back, Inbox capture and a triage panel, built-in
+workflows with per-step status, cancel and retry-step, local Action Memory
+scoped per app/project and resettable in one command, and Task Handoff rows
+with an explicit payload preview (hidden until an agent is configured). Verified host facts and known
 limitations are in [docs/API-NOTES.md](docs/API-NOTES.md).
 
 > Sections 4–10 below describe the platform design intent. Where they name

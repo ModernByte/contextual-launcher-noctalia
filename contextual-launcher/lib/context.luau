@@ -361,4 +361,22 @@ function M.header(snap)
   return { text = table.concat(parts, " · "), confidenceState = conf, reason = reason }
 end
 
+-- Validate a locked snapshot: project and file must still exist on disk.
+-- Returns (valid, reason) where reason is nil when valid.
+-- Uses noctalia.fileExists (host API); in tests this is mocked.
+function M.validateLocked(snap)
+  local f = snap.fields
+  if M.available(f.project) then
+    if not noctalia.fileExists(tostring(f.project.value)) then
+      return false, "project closed"
+    end
+  end
+  if M.available(f.file) then
+    if not noctalia.fileExists(tostring(f.file.value)) then
+      return false, "file missing"
+    end
+  end
+  return true, nil
+end
+
 return M

@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.10.0"
+version      = "0.11.0"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"
@@ -48,6 +48,13 @@ key             = "debug"
 type            = "bool"
 label_key       = "settings.debug.label"
 description_key = "settings.debug.description"
+default         = false
+
+[[setting]]
+key             = "agent_configured"
+type            = "bool"
+label_key       = "settings.agent_configured.label"
+description_key = "settings.agent_configured.description"
 default         = false
 
 [[service]]
