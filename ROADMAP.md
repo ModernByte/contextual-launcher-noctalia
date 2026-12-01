@@ -93,10 +93,10 @@ with the M4 integration API).
 
 ## M4 — packs and integrations
 
-- [ ] Local Action Pack loading (data: rules, actions, aliases, workflows).
-- [ ] Plugin SDK surface.
-- [ ] Community workflows.
-- [ ] Integration API.
+- [x] Local Action Pack loading (data: rules, actions, aliases, workflows).
+- [x] Plugin SDK surface (pack format + ActionDefinition contract documented in shared/DATA-CONTRACTS.md).
+- [x] Community workflows (a community workflow is a pack containing workflows; same loader).
+- [x] Integration API (AgentProvider contract in shared/DATA-CONTRACTS.md; clipboard default).
 
 ## Guardrails
 
