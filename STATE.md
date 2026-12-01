@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.11.0` |
-| Фаза | M3 — Action Memory + Intent search + Task Handoff готовы |
-| Ветка | `feat/m3c-task-handoff` → PR → `main` |
+| Плагин | `0.12.0` |
+| Фаза | M4 — Action Packs + integration contract; provider dispatch — next |
+| Ветка | `feat/m4-action-packs` → PR → `main` |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,9 +15,11 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M3c: Task Handoff + review fixes (honest copy, no selection dead row, i18n) | done | `feat/m3c-task-handoff` |
-| reviewer | payload only declared fields, no fake send, rows hidden, i18n keys | done | `feat/m3c-task-handoff` |
-| qa | lint + harness (179) + live: handoff copy/undo, hide/show, lock matrix | done | `feat/m3c-task-handoff` |
+| implementer | M4: local Action Packs (validation, registry, reload) | done | `feat/m4-action-packs` |
+| implementer | Fix: terminal project context via shell process tree + title dir | done | `feat/m4-action-packs` |
+| reviewer | pack risk floor, namespacing, argv-only, bounds; IPC gate verified | done | `feat/m4-action-packs` |
+| qa | lint + harness (234) + live: Kitty/Ghostty/Alacritty context, pack action/workflow | done | `feat/m4-action-packs` |
+| ci | GitHub Actions: pure-logic harness on push/PR | done | `feat/m4-action-packs` |
 
 ## Implemented
 
@@ -151,6 +153,21 @@
 - URL context comes only from the clipboard until a browser integration exists;
   it is marked `inferred`.
 - `selection` is always `unavailable` (no host API).
+- A pack is data, never code: `lib/packs.luau` validates and namespaces it, and
+  `service.luau` is the only registrar. A pack command is argv-only, always at
+  least `modify`, and cannot shadow a core action.
+- Workflow risk is computed as the max of its steps and never declared by a
+  pack; a pack can raise risk, never lower it.
+- `packs.reload` is a maintenance command like `memory.reset`: searchable,
+  never in Quick, never remembered.
+- IPC `execute` cannot bypass a confirmation: it never passes `forcePreview`,
+  so `needsPreview` still previews, and only the palette `confirm` matching the
+  `runId` can run it. `workflowConfirm` over IPC is the documented automation
+  exception for an explicitly started workflow.
+- Terminal context is resolved from the shell's process tree, not the emulator's
+  cwd, because Ghostty and Kitty host the shell in a worker-thread child; a
+  per-window title path is preferred when present, since one process can host
+  several windows.
 - The service clears stale session state on start; the panel recovers through
   `summon` or `Ctrl+R`.
 
@@ -234,6 +251,20 @@
   wins per-window; a non-repo title falls back to the shell tree, then to the
   emulator cwd; a file name in the title is never treated as a directory.
   **0 ui-tree warnings**.
+- Live Action Packs: a local `packs.json` with one action and one workflow
+  registered after `packs.reload`; searching `QA hello` showed the row
+  `QA hello — From pack: QA Pack`, and its preview listed `Pack / Command
+  echo pack-hello / Runs in the background / Risk modify`, i.e. the `modify`
+  risk floor held even though the pack declared `safe`. A pack workflow started
+  and ran its two steps. **0 ui-tree warnings**.
+- IPC risk gate re-verified: `execute` over IPC publishes a preview and stores
+  `pendingRun`; only the palette `confirm` with the matching `runId` runs it, so
+  IPC alone cannot bypass a gated action (documented in `docs/API-NOTES.md`).
+- `Esc` re-verified live: the host dismisses the panel from Command Mode and
+  `capture_keys` cannot take it; the product's "back" is `Tab` (Quick/Context)
+  and `Ctrl+K` (Command), as recorded in `docs/API-NOTES.md`.
+- CI: `.github/workflows/tests.yml` runs `lua5.4 tests/logic_test.lua` on every
+  push to `main` and every pull request; the harness also passes on Lua 5.4.9.
 - Harness additions: intent phrases/word order/ambiguity/no resurrection,
   handoff sections, no clipboard leak, copy + undo, `validateLocked` matrix,
   universal-only stale context, pin stability under memory bonus — **179/179 pass**.

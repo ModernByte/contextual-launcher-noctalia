@@ -207,6 +207,20 @@ command, branch and remote and lists included/excluded data before running.
   previous clipboard. `agent_configured` (default `false`) drives
   `agentConfigured` in `contextual/session`; the panel hides `agent` rows until
   it is on. IPC: `noctalia msg plugin ModernByte/contextual-launcher:service all execute agent.explain`.
+- IPC cannot bypass a confirmation for a single action. `onIpc("execute", id)`
+  calls `executeAction(id, session.snapshot.id)` with no `forcePreview`;
+  `Actions.needsPreview` always returns true for `modify`/`external`/`critical`,
+  so the service publishes a preview and stores `pendingRun`. Only the palette's
+  `confirm` command is accepted by `confirmRun`, and it must match the exact
+  `runId` — an IPC `execute` alone can never run a gated action.
+- Workflow steps are the documented automation exception: `workflowConfirm`
+  over IPC confirms the current gated step, because a workflow run is an
+  explicit, user-started sequence. `workflowCancel` stops before the next step.
+- Action Packs (M4) are data in `packs.json` under the plugin data dir. The
+  service registers them once at start and on `packs.reload`. `lib/packs.luau`
+  enforces namespacing, a `modify` risk floor for any command, computed workflow
+  risk, argv-only commands (never a shell string) and hard bounds. A pack id
+  can never replace a core action or workflow.
 
 ## Known limitations
 
@@ -215,9 +229,11 @@ command, branch and remote and lists included/excluded data before running.
 - No selection API: `selection` is always `unavailable`; the handoff adds a
   `Selection` section only if a future host provides it, and `agent.send`
   requires `file` instead of `selection`.
-- Provider integration is M4: a handoff is copied, never sent over the network,
-  and the result says so. Action Packs / SDK / integration API are M4 too (see
-  `docs/PRODUCT.md` §13); the plugin does not fake them.
+- Provider integration is not implemented: a handoff is copied, never sent over
+  the network, and the result says so. The `AgentProvider` contract is documented
+  in `shared/DATA-CONTRACTS.md`; the clipboard is the only backend today.
+  Local Action Packs are implemented (0.12.0); a real provider dispatch is the
+  remaining M4 item.
 - A workflow step cannot be killed mid-command: `Cancel` stops before the next
   step and reports the running step as cancelled when its command returns.
 - Built-in workflows are fixed data; the workflow composer is not implemented.

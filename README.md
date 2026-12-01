@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.11.0 (M3 complete)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.12.0 (M4 packs)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -28,22 +28,39 @@ contextual-launcher-noctalia/      # this repository
 
 ## Plugin status
 
-`0.11.0` implements the MVP plus M1, M2 and M3 from
-[docs/PRODUCT.md](docs/PRODUCT.md) §13 on
-Noctalia: one panel with Quick / Command / Context, a frozen snapshot, ranked
-actions, alias + fuzzy + intent search, pinned shortcuts, preview + risk for
-`git.push`, lock/unlock, unavailable/degraded fallback, Context Diff, situation
-history with Timeline jump-back, Inbox capture and a triage panel, built-in
-workflows with per-step status, cancel and retry-step, local Action Memory
-scoped per app/project and resettable in one command, and Task Handoff rows
-with an explicit payload preview (hidden until an agent is configured). Verified host facts and known
-limitations are in [docs/API-NOTES.md](docs/API-NOTES.md).
+**Implemented now (0.12.0)** — verifiable in code and live on Noctalia 5.6 + niri:
 
-> Sections 4–10 below describe the platform design intent. Where they name
-> features that are not in the MVP (AI handoff, history, watchdog, allow/deny
-> lists, packs), that scope lives in the later milestones of
-> [ROADMAP.md](ROADMAP.md); `docs/API-NOTES.md` records what is actually
-> implemented and verified today.
+- One panel with Quick / Command / Context modes, frozen Context Snapshot,
+  ranked actions, alias + fuzzy + intent search, pinned `Ctrl+1..5` shortcuts.
+- Preview and risk levels (`safe`/`local`/`modify`/`external`/`critical`);
+  `git push` is `external` with an explicit preview and confirmation.
+- Context Lock with persistence and `locked context invalid` fallback,
+  unavailable/degraded states, universal commands when no context exists.
+- Context Diff, situation history with Timeline jump-back, Inbox capture and a
+  triage panel.
+- Built-in workflows with per-step status, cancel and retry-step.
+- Local Action Memory scoped per app/project, resettable in one command.
+- Task Handoff rows with an explicit payload preview, hidden until an agent is
+  configured. Running one **copies** the payload; it does not send it.
+- Terminal project context from the shell's cwd (process tree) or the window
+  title, verified on Kitty, Ghostty and Alacritty; editors resolve from the
+  title or the process cwd.
+- Local Action Packs: data-only actions/workflows from `packs.json`, namespaced
+  ids, risk floors, argv-only commands, `packs.reload`.
+- Pure-logic harness (`234` checks) and CI on every push and pull request.
+
+**Backlog (documented, not implemented)** — tracked in [ROADMAP.md](ROADMAP.md):
+
+- Real agent provider dispatch (`AgentProvider` contract is in
+  `shared/DATA-CONTRACTS.md`; the clipboard is the only backend today).
+- App allow/deny list for context extraction.
+- Browser URL integration and `selection` (no host API on Noctalia 5.6).
+- `Alt+Enter` alternate action (no contract field in `DATA-CONTRACTS.md`).
+- Omarchy (QML/Quickshell) port of the same product.
+
+Verified host facts and known limitations are in
+[docs/API-NOTES.md](docs/API-NOTES.md). Sections 4–10 below describe the
+platform design intent; anything not listed under *Implemented now* is backlog.
 
 ---
 
