@@ -332,15 +332,18 @@ Fixed in 0.11.0:
 
 ## Next
 
-1. `fix/terminal-cwd`: branch → PR → merge → tag `v0.11.1` (PATCH: terminal
-   project resolution via shell cwd / title dir; no product-spec change).
-2. M4: local Action Pack loading (`lib/packs.luau` done; `packs.reload` command
-   + `packs.json` in the plugin data dir), plugin SDK surface, community
-   workflows, integration API (real agent provider — the handoff payload is
-   ready for it).
-3. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
+1. **AgentProvider dispatch** (remaining M4): implement the documented
+   `AgentProvider` contract behind one `sendHandoff(payload) -> Result` entry
+   point; the clipboard stays the default backend, `command`/`http` are opt-in
+   and risk-gated as `external`. Never fake a send.
+2. **App allow/deny for extraction** (`PRODUCT.md` §12): configurable list that
+   suppresses `cwd`/title extraction for listed apps; such apps still get
+   Universal Commands. This is the audit's P1 privacy gap.
+3. Optional: split the command router / run store out of `service.luau` before
+   provider work grows it further.
+4. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
    memory bonus, degraded fallback after a service restart.
-4. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
+5. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
    alternate-action field).
-5. After Noctalia reaches its final version, port the same product to Omarchy
+6. After Noctalia reaches its final version, port the same product to Omarchy
    (QML/Quickshell) against the shared spec.
