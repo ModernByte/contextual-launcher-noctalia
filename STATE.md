@@ -6,7 +6,7 @@
 |------|----------|
 | Плагин | `0.12.1` |
 | Фаза | M4 — Action Packs + integration contract; provider dispatch — next |
-| Ветка | `fix/lock-clipboard-privacy` → PR → `main` |
+| Ветка | `main` (PR #14 смержен, тег `v0.12.1`) |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,12 +15,12 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | Fix: lock sanitizes the preference, keeps the live snapshot | done | `fix/lock-clipboard-privacy` |
-| implementer | M4: local Action Packs (validation, registry, reload) | done | `feat/m4-action-packs` |
-| implementer | Fix: terminal project context via shell process tree + title dir | done | `feat/m4-action-packs` |
-| reviewer | pack risk floor, namespacing, argv-only, bounds; IPC gate verified | done | `feat/m4-action-packs` |
-| qa | lint + harness (234) + live: Kitty/Ghostty/Alacritty context, pack action/workflow | done | `feat/m4-action-packs` |
-| ci | GitHub Actions: pure-logic harness on push/PR | done | `feat/m4-action-packs` |
+| implementer | Fix: lock sanitizes the preference, keeps the live snapshot | released in `0.12.1` | `main` |
+| implementer | M4: local Action Packs (validation, registry, reload) | released in `0.12.0` | `main` |
+| implementer | Fix: terminal project context via shell process tree + title dir | released in `0.12.0` | `main` |
+| reviewer | pack risk floor, namespacing, argv-only, bounds; IPC gate verified | released in `0.12.0` | `main` |
+| qa | lint + harness + live: Kitty/Ghostty/Alacritty context, pack action/workflow | released in `0.12.0` | `main` |
+| ci | GitHub Actions: pure-logic harness on push/PR | released in `0.12.0` | `main` |
 
 ## Implemented
 
@@ -324,7 +324,7 @@ Fixed in 0.8.0:
 - **Critical step** (`panel.luau`): `Enter` no longer confirms a `critical`
   workflow step (primary button only), matching the action rule.
 
-Fixed in 0.12.1:
+Released in 0.12.1 (PR #14, tag `v0.12.1`):
 
 - **Lock stored the clipboard** (`lib/store.luau`, `service.luau`): the lock
   wrote the raw session snapshot to `locked.json`, so locking context persisted
