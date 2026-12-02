@@ -22,7 +22,28 @@
     },
     "agent_configured": {
       "label": "Агент настроен",
-      "description": "Показывать строки Task Handoff для агента. Handoff копируется в буфер; интеграция с провайдером запланирована."
+      "description": "Показывать строки Task Handoff для агента. Handoff копируется в буфер и, если провайдер настроен ниже, отправляется ему."
+    },
+    "agent_provider": {
+      "label": "Провайдер агента",
+      "description": "Куда уходит подтверждённый Task Handoff. Clipboard только копирует; command и http отправляют после обязательного preview.",
+      "options": {
+        "clipboard": "Буфер обмена",
+        "command": "Команда (argv)",
+        "http": "HTTP (curl)"
+      }
+    },
+    "agent_command": {
+      "label": "Команда провайдера",
+      "description": "argv-массив для command-провайдера. Один элемент должен содержать {{payload}} — он станет путём к файлу payload как один аргумент."
+    },
+    "agent_endpoint": {
+      "label": "Endpoint провайдера",
+      "description": "HTTP(S)-URL для http-провайдера. Payload отправляется POST-телом через curl."
+    },
+    "agent_headers": {
+      "label": "Заголовки провайдера",
+      "description": "Дополнительные HTTP-заголовки для http-провайдера, например Authorization."
     }
   },
   "widget": {

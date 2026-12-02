@@ -1,6 +1,6 @@
 id           = "ModernByte/contextual-launcher"
 name         = "Contextual Launcher"
-version      = "0.12.1"
+version      = "0.13.0"
 plugin_api   = 54
 author       = "Modern Byte"
 license      = "MIT"
@@ -56,6 +56,47 @@ type            = "bool"
 label_key       = "settings.agent_configured.label"
 description_key = "settings.agent_configured.description"
 default         = false
+
+# Provider preferences (DATA-CONTRACTS "Integration API"). They are settings,
+# never part of the snapshot. `clipboard` stays the default, so an installation
+# that does not configure a provider behaves exactly like 0.12.1.
+#
+# argv cannot be split on whitespace: a path or an argument may contain spaces.
+# The host already has a native list setting (`string_list`), which is delivered
+# to getConfig() as a table of strings, so `agent_command` is a real list and not
+# a JSON/space-separated string. `agent_headers` uses the native `string_map`.
+[[setting]]
+key             = "agent_provider"
+type            = "select"
+label_key       = "settings.agent_provider.label"
+description_key = "settings.agent_provider.description"
+default         = "clipboard"
+options = [
+  { value = "clipboard", label_key = "settings.agent_provider.options.clipboard" },
+  { value = "command", label_key = "settings.agent_provider.options.command" },
+  { value = "http", label_key = "settings.agent_provider.options.http" },
+]
+
+[[setting]]
+key             = "agent_command"
+type            = "string_list"
+label_key       = "settings.agent_command.label"
+description_key = "settings.agent_command.description"
+default         = []
+
+[[setting]]
+key             = "agent_endpoint"
+type            = "string"
+label_key       = "settings.agent_endpoint.label"
+description_key = "settings.agent_endpoint.description"
+default         = ""
+
+[[setting]]
+key             = "agent_headers"
+type            = "string_map"
+label_key       = "settings.agent_headers.label"
+description_key = "settings.agent_headers.description"
+default         = {}
 
 [[service]]
 id    = "service"

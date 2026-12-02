@@ -5,6 +5,76 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.13.0] — Agent provider dispatch (Integration API)
+
+### Added
+- **`lib/provider.luau`**: the `AgentProvider` contract from
+  `DATA-CONTRACTS.md` is now implemented behind pure functions. Three kinds are
+  supported: `clipboard` (default, no network), `command` (argv template) and
+  `http` (`curl`, POST body from the payload file).
+- **`normalize(config)`** never throws: an unknown kind, an empty `command.argv`,
+  a template without `{{payload}}`, a missing/non-http endpoint or a malformed
+  header falls back to the clipboard provider with a human-readable `reason`.
+  The service logs it and the result repeats it; nothing fails silently.
+- **`renderCommand(provider, payloadPath)`** replaces `{{payload}}` inside one
+  argv element, so a path with spaces stays a single argument. The provider's
+  own argv is never mutated.
+- **`curlArgv(provider, payloadPath)`**: `--fail --silent --show-error
+  --max-time 20 -X POST --data-binary @<path>`, one `-H` per header (sorted,
+  CR/LF rejected), endpoint last. No shell string anywhere.
+- **`plan`, `result`, `dispatch`, `writePayload`**: one decision point
+  (`clipboard` or one argv + timeout), honest result copy, a thin I/O layer that
+  takes `run(argv, cb, timeout)` from the service, and an atomic payload write.
+- **`service.luau`: `sendHandoff(def, snap, done)`** is the only provider send
+  point. It copies the payload to the clipboard first (the `clipboard` backend
+  and the safety net for every other backend), then dispatches through
+  `lib/provider.luau`. Success says `Sent to <label>`; any failure or timeout
+  says `Kept on clipboard: <reason>`. The preview/confirm flow and the
+  `external` risk are unchanged, and nothing runs without an explicit confirm.
+- **Provider settings** (`plugin.toml`): `agent_provider`
+  (`select`: `clipboard` | `command` | `http`, default `clipboard`),
+  `agent_command` (`string_list`), `agent_endpoint` (`string`) and
+  `agent_headers` (`string_map`). They are preferences, never part of the
+  snapshot. Defaults are exactly 0.12.1 behaviour.
+
+### Changed
+- A failed send still offers Undo when the payload was copied first: the run
+  result keeps the clipboard-restoring undo instead of hiding it on error.
+
+### Notes
+- **argv is not split on whitespace.** The host has a native `string_list`
+  setting (delivered to `getConfig()` as a table of strings, as used by
+  installed community plugins), so `agent_command` is a real list. A JSON array
+  string is still accepted when a decoder is passed in, but the manifest never
+  produces one. `agent_headers` is a native `string_map` for the same reason;
+  the JSON-object-string form is also accepted through the injected decoder.
+- **Privacy:** the provider receives exactly the payload the preview showed
+  (`Actions.handoff`: declared fields only). `clipboardText` is never included,
+  `selection` only if a future host provides it, and no env or credentials are
+  read. `handoff.md` in the plugin data dir is the only file written; it is
+  replaced atomically in place, so it does not accumulate.
+- **Not verified live in this environment:** the `command` provider was not run
+  against a real agent CLI, and the `http` provider was not sent to a real
+  endpoint. The `curl` argv is checked headlessly (flags, header order,
+  endpoint-last) only — by the documented `runAsync` contract, not by a live
+  request. The `select` / `string_list` / `string_map` settings types are used
+  by installed plugins and the manifest lints clean, but the settings UI itself
+  was not exercised for these keys. Live QA is the first item in `STATE.md`.
+- Harness: **419 checks, +146** (defaults, every fallback reason, argv
+  substitution with a space, curl shape, plan/result/dispatch success, failure
+  and timeout, atomic overwrite, payload privacy, and a source-level pin of the
+  service wiring and `Provider.routes`). Each new block was mutation-checked: reverting the atomic
+  rename, the single-element substitution, endpoint-last, the fallback reason,
+  the clipboard claim, the service routing or the manifest default makes the
+  corresponding checks fail.
+- `agent_configured` still hides the agent rows until it is turned on; the
+  provider setting alone does not summon them.
+- Which actions reach a provider is `Provider.routes(def)` - a pure function
+  ("handoff" for `category == "agent"`, "execute" otherwise) - so the routing is
+  covered by tests instead of by grepping `service.luau` for a string. The stale
+  "provider integration lands in M4" comment in `lib/actions.luau` is corrected:
+  that module still only copies, the service dispatches.
+
 ## [0.12.1] — Lock no longer stores the clipboard
 
 ### Fixed

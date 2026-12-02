@@ -625,8 +625,10 @@ function M.execute(id, snap, done)
 
   if id == "agent.explain" or id == "agent.send" then
     -- Task Handoff: the preview already showed the exact payload. Running the
-    -- action copies that payload so it can be pasted into the configured
-    -- agent; provider integration lands in M4 and is not faked here.
+    -- action copies that payload first - the clipboard is the default provider
+    -- and the safety net for the others. `service.sendHandoff` then hands the
+    -- same payload to a configured `command`/`http` provider (lib/provider.luau);
+    -- this module never sends anything itself.
     local text = M.handoff(def, snap)
     local previous = noctalia.clipboardText()
     local ok = noctalia.copyToClipboard(text, "text/plain")

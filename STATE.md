@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.12.1` |
-| Фаза | M4 — Action Packs + integration contract; provider dispatch — next |
-| Ветка | `main` (PR #14 смержен, тег `v0.12.1`) |
+| Плагин | `0.13.0` |
+| Фаза | M4 — provider dispatch реализован; живой QA провайдера и allow/deny — дальше |
+| Ветка | `feat/agent-provider-dispatch` (не смержена) |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,6 +15,7 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
+| implementer | M4: AgentProvider dispatch (`lib/provider.luau`, `sendHandoff`) | implemented, awaiting review/QA | `feat/agent-provider-dispatch` |
 | implementer | Fix: lock sanitizes the preference, keeps the live snapshot | released in `0.12.1` | `main` |
 | implementer | M4: local Action Packs (validation, registry, reload) | released in `0.12.0` | `main` |
 | implementer | Fix: terminal project context via shell process tree + title dir | released in `0.12.0` | `main` |
@@ -70,6 +71,25 @@
   structured Task Handoff and `Actions.preview` exposes its lines plus
   `included` / `excluded`; execution copies exactly that payload (Undo restores
   the previous clipboard).
+- `lib/provider.luau` — `AgentProvider` dispatch (0.13.0): `normalize` (never
+  throws; unknown kind / empty argv / template without `{{payload}}` / missing
+  or non-http endpoint / bad header → clipboard + reason), `renderCommand`
+  (`{{payload}}` is one argv element, spaces never split, provider argv not
+  mutated), `curlArgv` (`--fail --silent --show-error --max-time 20 -X POST
+  --data-binary @path`, sorted `-H` per header, endpoint last), `plan`
+  (clipboard or one argv + timeout), `result` (`Sent to <label>` /
+  `Kept on clipboard: <reason>`, timeout included), `dispatch` (thin I/O layer
+  taking `run`), `writePayload` (atomic replace of the fixed payload file).
+- `service.luau` — `sendHandoff` is the only provider send point: it copies the
+  payload to the clipboard first, dispatches `command`/`http` through
+  `lib/provider.luau`, and reports `Sent to <label>` or
+  `Kept on clipboard: <reason>`. Agent actions are routed by `runAction`;
+  preview/confirm and the `external` risk are unchanged. A failed send keeps
+  the clipboard-restoring Undo.
+- `plugin.toml` / `translations` — provider preferences (`agent_provider`
+  `select` default `clipboard`, `agent_command` `string_list`, `agent_endpoint`
+  `string`, `agent_headers` `string_map`) with labels in `en`/`ru`; defaults keep
+  0.12.1 behaviour.
 - `service.luau` — `agent_configured` setting; `agentConfigured` published in
   session state so the panel can hide agent rows when no agent is configured.
 - `panel.luau` — hides agent category rows when `session.agentConfigured ~= true`.
@@ -87,7 +107,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 273 pure-logic checks (title parsing incl. terminal
+- `tests/logic_test.lua` — 419 pure-logic checks (title parsing incl. terminal
   directory hints, remote normalization, niri reducer, candidates, Quick cap,
   pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
   ordering, universal fallback, risk policy, preview/undo contract, history
@@ -102,7 +122,13 @@
   refused, a 0.12.0 record rewritten once, a value present but marked
   unavailable rewritten too, a clean record left alone, unknown keys kept,
   `Context.withLocked` sharing `fields` (behavioural, `rawequal`),
-  `stripTransient` as the single definition of "transient").
+  `stripTransient` as the single definition of "transient", provider
+  normalize defaults/fallbacks and their reasons, `{{payload}}` as one argv
+  element with a space, curl shape/order/endpoint-last, plan for all three
+  kinds, result success/failure/timeout, dispatch with an injected `run`
+  (success, failure, timeout, spawn failure, done-once), atomic payload
+  overwrite with no accumulation, payload privacy, and a source-level pin of
+  the service wiring).
 
 ## Decisions
 
@@ -153,8 +179,26 @@
 - The Task Handoff payload is built from declared snapshot fields that actually
   exist; `selection` is included only when the host provides it, and clipboard
   text / env / credentials are always listed as excluded.
-- There is no fake send: running a handoff action copies the exact payload and
-  says so; provider integration is M4.
+- Task Handoff is copied **before** any provider dispatch: the clipboard is both
+  the default backend and the safety net, so a failed `command`/`http` send
+  still leaves the exact payload where the user can paste it, and the result
+  says `Kept on clipboard: ...`.
+- There is no fake send and no auto-run: a provider runs only after the
+  mandatory `external` confirm, and success is reported as
+  `Sent to <label>` only when the process exited 0. A provider that cannot be
+  used falls back to the clipboard with a reason, never silently.
+- `agent_command` is a native `string_list` and `agent_headers` a native
+  `string_map`, not whitespace-separated or JSON-in-string settings: an argv
+  element can contain spaces, and splitting blindly would corrupt it.
+  `normalize` still accepts a JSON string through an injected decoder, but the
+  manifest never produces one. Settings are preferences, never snapshot data.
+- The provider receives only the previewed payload (`Actions.handoff`):
+  declared fields, no `clipboardText`, no env, no credentials. The only file
+  written is `handoff.md` in the plugin data dir, replaced atomically in place.
+- The http backend is `curl` argv, not a new host API: `runAsync` is the only
+  verified process primitive, and no shell string is built. It is **not
+  live-verified** here; wire behaviour is by the documented `runAsync`
+  contract, not observed.
 - `agent.send` requires `file`, not `selection`, because Noctalia exposes no
   selection getter — a `selection` requirement would hide the row forever.
 - Pins address action definitions, so `Ctrl+P` is ignored on a workflow row.
@@ -281,6 +325,37 @@
 - Harness additions: intent phrases/word order/ambiguity/no resurrection,
   handoff sections, no clipboard leak, copy + undo, `validateLocked` matrix,
   universal-only stale context, pin stability under memory bonus — **179/179 pass**.
+- Provider dispatch (0.13.0), headless only — **419/419 pass**:
+  - routing (`Provider.routes`) is a pure decision, so "agent actions use the
+    provider, everything else stays local" is a test, not a grep;
+  - `normalize` defaults and every fallback (unknown kind, empty/missing argv,
+    template without `{{payload}}`, missing/non-http endpoint, invalid header,
+    JSON string without a decoder), each with a reason;
+  - `renderCommand` keeps a path with spaces as one argv element and does not
+    mutate the provider's argv; embedded `--file={{payload}}` stays one element;
+  - `curlArgv` full argv (flags, `-X POST`, `--data-binary @path`, sorted `-H`,
+    endpoint last) and the header-less case;
+  - `plan` for clipboard/command/http and its fallback; `result` for success,
+    non-zero exit, empty stderr, missing exit code and timeout; `dispatch` with
+    an injected `run` (clipboard never runs, argv/timeout forwarded, failure,
+    timeout, spawn failure, done called once);
+  - `writePayload` atomic rename, exact content, in-place overwrite with one
+    file, refusal of garbage; payload privacy (no `clipboardText`, no
+    `Selection:` when unavailable);
+  - a source-level pin of the service wiring (`sendHandoff`, agent routing,
+    copy-before-dispatch, fixed `handoff.md`, `Provider.dispatch` with
+    `runAsync`, no `curl` in the service, no shell/clipboard in `provider.luau`)
+    and of the manifest defaults.
+  - Mutation-checked: reverting the atomic rename, single-element substitution,
+    endpoint-last, the fallback reason, `keptOnClipboard`, `runAction` routing
+    or the manifest default each makes the corresponding checks fail.
+- `noctalia plugins lint contextual-launcher` after the new settings →
+  `0 errors, 0 warnings`.
+- **Not verified live:** the `command` provider was not run against a real agent
+  CLI and the `http` provider was not sent to a real endpoint. The provider
+  settings UI (`select` / `string_list` / `string_map`) was not opened live.
+  `curl` wire behaviour is by the documented `runAsync` contract, not observed.
+  This is the first live-QA item below.
 
 ## Reviewer findings
 
@@ -358,18 +433,30 @@ Fixed in 0.11.0:
 
 ## Next
 
-1. **AgentProvider dispatch** (remaining M4): implement the documented
-   `AgentProvider` contract behind one `sendHandoff(payload) -> Result` entry
-   point; the clipboard stays the default backend, `command`/`http` are opt-in
-   and risk-gated as `external`. Never fake a send.
-2. **App allow/deny for extraction** (`PRODUCT.md` §12): configurable list that
-   suppresses `cwd`/title extraction for listed apps; such apps still get
-   Universal Commands. This is the audit's P1 privacy gap.
-3. Optional: split the command router / run store out of `service.luau` before
+1. **Live QA for provider dispatch** (blocking release of 0.13.0):
+   - open the plugin settings live and confirm `agent_provider`,
+     `agent_command`, `agent_endpoint`, `agent_headers` render and save;
+   - `command` provider with a real agent CLI (payload file path as one argv
+     element, `Sent to Command`, exit-code failure → `Kept on clipboard: ...`);
+   - `http` provider against a local listener: POST body equals `handoff.md`,
+     headers present, non-2xx/timeout → `Kept on clipboard: ...`;
+   - verify `handoff.md` is replaced (single file) and contains no
+     `clipboardText`/env;
+   - verify the external confirm is still mandatory and IPC `execute` alone
+     never sends.
+2. **App allow/deny for extraction** (`PRODUCT.md` §12): the canon names the
+   feature but not the setting, the matcher (window class / binary / glob), the
+   defaults or where the user edits it. CEO decision (2026-12-01): it is a
+   backlog feature with its own UX spec first, not a drive-by change; the
+   hardcoded `deriveFlags` privacy path stays until then.
+3. **Handoff labels** ("Prepare handoff: ...") are exact for the clipboard
+   default and vague once a provider is configured. Rewording is a UX-string
+   change with its own copy pass (`UX-SPEC.md` owns user-visible copy).
+4. Optional: split the command router / run store out of `service.luau` before
    provider work grows it further.
-4. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
+5. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
    memory bonus, degraded fallback after a service restart.
-5. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
+6. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
    alternate-action field).
-6. After Noctalia reaches its final version, port the same product to Omarchy
-   (QML/Quickshell) against the shared spec.
+7. Omarchy parity (separate repo): the host adapter, `packs.reload` and the
+   provider dispatch still have to land there.

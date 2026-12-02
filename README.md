@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.12.1 (M4 packs)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.13.0 (M4 provider dispatch)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -28,7 +28,7 @@ contextual-launcher-noctalia/      # this repository
 
 ## Plugin status
 
-**Implemented now (0.12.1)** — verifiable in code and live on Noctalia 5.6 + niri:
+**Implemented now (0.13.0)** — in code, live on Noctalia 5.6 + niri unless noted:
 
 - One panel with Quick / Command / Context modes, frozen Context Snapshot,
   ranked actions, alias + fuzzy + intent search, pinned `Ctrl+1..5` shortcuts.
@@ -41,18 +41,23 @@ contextual-launcher-noctalia/      # this repository
 - Built-in workflows with per-step status, cancel and retry-step.
 - Local Action Memory scoped per app/project, resettable in one command.
 - Task Handoff rows with an explicit payload preview, hidden until an agent is
-  configured. Running one **copies** the payload; it does not send it.
+  configured. The payload is always copied first; a confirmed handoff can then
+  be dispatched to a configured `command` (argv template) or `http` (`curl`)
+  provider, and a failure reports `Kept on clipboard: ...`.
+- Provider configuration is a preference (`clipboard` default), never part of
+  the snapshot; it does not weaken the external risk gate.
 - Terminal project context from the shell's cwd (process tree) or the window
   title, verified on Kitty, Ghostty and Alacritty; editors resolve from the
   title or the process cwd.
 - Local Action Packs: data-only actions/workflows from `packs.json`, namespaced
   ids, risk floors, argv-only commands, `packs.reload`.
-- Pure-logic harness (`234` checks) and CI on every push and pull request.
+- Pure-logic harness (`419` checks) and CI on every push and pull request.
 
-**Backlog (documented, not implemented)** — tracked in [ROADMAP.md](ROADMAP.md):
+**Backlog (not implemented, or not live-verified)** — tracked in [ROADMAP.md](ROADMAP.md):
 
-- Real agent provider dispatch (`AgentProvider` contract is in
-  `shared/DATA-CONTRACTS.md`; the clipboard is the only backend today).
+- Live verification of provider dispatch: the `command` provider with a real
+  agent CLI and the `http` provider against a real endpoint (the argv shape is
+  covered headlessly; wire behaviour is not).
 - App allow/deny list for context extraction.
 - Browser URL integration and `selection` (no host API on Noctalia 5.6).
 - `Alt+Enter` alternate action (no contract field in `DATA-CONTRACTS.md`).
