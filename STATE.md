@@ -444,14 +444,19 @@ Fixed in 0.11.0:
      `clipboardText`/env;
    - verify the external confirm is still mandatory and IPC `execute` alone
      never sends.
-2. **App allow/deny for extraction** (`PRODUCT.md` §12): configurable list that
-   suppresses `cwd`/title extraction for listed apps; such apps still get
-   Universal Commands. This is the audit's P1 privacy gap.
-3. Optional: split the command router / run store out of `service.luau` before
+2. **App allow/deny for extraction** (`PRODUCT.md` §12): the canon names the
+   feature but not the setting, the matcher (window class / binary / glob), the
+   defaults or where the user edits it. CEO decision (2026-12-01): it is a
+   backlog feature with its own UX spec first, not a drive-by change; the
+   hardcoded `deriveFlags` privacy path stays until then.
+3. **Handoff labels** ("Prepare handoff: ...") are exact for the clipboard
+   default and vague once a provider is configured. Rewording is a UX-string
+   change with its own copy pass (`UX-SPEC.md` owns user-visible copy).
+4. Optional: split the command router / run store out of `service.luau` before
    provider work grows it further.
-4. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
+5. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
    memory bonus, degraded fallback after a service restart.
-5. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
+6. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
    alternate-action field).
-6. After Noctalia reaches its final version, port the same product to Omarchy
-   (QML/Quickshell) against the shared spec.
+7. Omarchy parity (separate repo): the host adapter, `packs.reload` and the
+   provider dispatch still have to land there.

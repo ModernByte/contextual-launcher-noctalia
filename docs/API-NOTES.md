@@ -216,6 +216,10 @@ handoff fields) and list included/excluded data before running.
   failure or timeout → `Kept on clipboard: <reason>`; the risk stays `external`
   and IPC still cannot skip the confirmation. The clipboard provider remains
   the default, so 0.12.1 behaviour is unchanged when nothing is configured.
+  `handoff.md` is not deleted after a send: it is the last payload, replaced on
+  the next one. It holds declared snapshot fields only (file, project, url,
+  title, ...) and never the clipboard or the environment, so it is the same
+  class of data as `history.json`, which is also on disk by design.
 - Provider settings use host-native types, observed in installed plugin
   manifests and accepted by `noctalia plugins lint`: `agent_provider` is a
   `select` (clipboard/command/http), `agent_command` is a `string_list`
