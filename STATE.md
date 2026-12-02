@@ -4,9 +4,9 @@
 
 | Поле | Значение |
 |------|----------|
-| Плагин | `0.13.0` |
-| Фаза | M4 — provider dispatch реализован; живой QA провайдера и allow/deny — дальше |
-| Ветка | `feat/agent-provider-dispatch` (не смержена) |
+| Плагин | `0.14.0` |
+| Фаза | M4 — provider dispatch и read-only действия реализованы; живой QA и allow/deny — дальше |
+| Ветка | `feat/test-runner-and-git-reads` (не смержена) |
 | Каталог плагина | `contextual-launcher/` |
 | `plugin_api` | `54` (compositor-subscribe) |
 | Entries | `service`, `panel` (palette), `panel` (inbox), `widget` (indicator) |
@@ -15,7 +15,8 @@
 
 | Agent | Task | Status | Branch |
 |---|---|---|---|
-| implementer | M4: AgentProvider dispatch (`lib/provider.luau`, `sendHandoff`) | implemented, awaiting review/QA | `feat/agent-provider-dispatch` |
+| implementer | `lib/testrunner.luau` + `test.run` / `git.diff` / `git.log` / `git.branches` | implemented, awaiting review/QA | `feat/test-runner-and-git-reads` |
+| implementer | M4: AgentProvider dispatch (`lib/provider.luau`, `sendHandoff`) | released in `0.13.0` | `main` |
 | implementer | Fix: lock sanitizes the preference, keeps the live snapshot | released in `0.12.1` | `main` |
 | implementer | M4: local Action Packs (validation, registry, reload) | released in `0.12.0` | `main` |
 | implementer | Fix: terminal project context via shell process tree + title dir | released in `0.12.0` | `main` |
@@ -45,10 +46,18 @@
   file resolution; per-window title path takes precedence so Kitty and Ghostty
   (single-process emulators, shell is a worker-thread child) resolve the right
   repo; a non-repo title falls back to the shell tree, then to the emulator cwd.
+- `lib/testrunner.luau` — test runner detection for the documented `tests`
+  query: one ordered table of marker files → argv + label (pnpm/yarn/bun/deno/
+  npm, pytest, cargo, go, composer, phpunit, rspec, mix, gradle, maven, ctest,
+  make), lockfile before bare `package.json`, injected `fileExists`, no
+  extension markers, named reason when nothing is found.
 - `lib/actions.luau` — Action Registry, risk levels, previews, execution,
   `needsPreview(def, forcePreview)`, `runWorkflowStep` (git status / diff
   stat / diff / inbox capture), pack command execution (argv arrays validated
-  by `lib/packs.luau`, `terminal` flag, risk floor `modify`), maintenance
+  by `lib/packs.luau`, `terminal` flag, risk floor `modify`), read-only git
+  views (`git.diff`, `git.log`, `git.branches`) and `test.run`, all `local`
+  with argv commands; a shared `runLines` helper appends stderr and caps long
+  output at 60 lines with an explicit "… N more lines" tail; maintenance
   commands (`memory.reset`, `packs.reload`) that are search-only and never
   remembered or in Quick.
 - `lib/packs.luau` — pure Action Pack validation (M4): namespaced ids
@@ -107,7 +116,7 @@
   `Clear history`, `Capture to Inbox`, `Open Inbox`.
 - `translations/en.json`, `translations/ru.json` (all declared settings).
 - `docs/API-NOTES.md` — verified host facts and limitations.
-- `tests/logic_test.lua` — 419 pure-logic checks (title parsing incl. terminal
+- `tests/logic_test.lua` — 481 pure-logic checks (title parsing incl. terminal
   directory hints, remote normalization, niri reducer, candidates, Quick cap,
   pin stability, header confidence, alias/fuzzy search, inferred-vs-verified
   ordering, universal fallback, risk policy, preview/undo contract, history
@@ -127,8 +136,11 @@
   element with a space, curl shape/order/endpoint-last, plan for all three
   kinds, result success/failure/timeout, dispatch with an injected `run`
   (success, failure, timeout, spawn failure, done-once), atomic payload
-  overwrite with no accumulation, payload privacy, and a source-level pin of
-  the service wiring).
+  overwrite with no accumulation, payload privacy, a source-level pin of
+  the service wiring, runner detection (marker/project join, lockfile priority,
+  table order, bounds, argv copy, no extension markers), runner execution
+  (no runner / pass / stdout+stderr failure / silent failure / timeout), git
+  reads argv/empty/stderr/timeout/60-line cap, and `test.run` ranking).
 
 ## Decisions
 
@@ -325,7 +337,7 @@
 - Harness additions: intent phrases/word order/ambiguity/no resurrection,
   handoff sections, no clipboard leak, copy + undo, `validateLocked` matrix,
   universal-only stale context, pin stability under memory bonus — **179/179 pass**.
-- Provider dispatch (0.13.0), headless only — **419/419 pass**:
+- Provider dispatch (0.13.0), headless only — **419 checks**:
   - routing (`Provider.routes`) is a pure decision, so "agent actions use the
     provider, everything else stays local" is a test, not a grep;
   - `normalize` defaults and every fallback (unknown kind, empty/missing argv,
@@ -351,6 +363,30 @@
     or the manifest default each makes the corresponding checks fail.
 - `noctalia plugins lint contextual-launcher` after the new settings →
   `0 errors, 0 warnings`.
+- Runner + git reads (0.14.0), headless only — **481/481 pass**:
+  - detection is pure and injected, so the whole marker table is checked:
+    nothing found (named reason), `package.json` → `npm test`, lockfile beats a
+    bare `package.json`, table order decides between two lockfiles, pytest /
+    cargo / go / make argv, markers are probed as `<project>/<marker>`;
+  - extension markers are pinned as *unsupported* (no `*` in any marker) and
+    every candidate argv is inside the declared bounds; `detect` returns a copy,
+    so a caller cannot mutate the table;
+  - execution: no runner runs nothing and reports the reason, detected runner
+    keeps a 5 minute timeout, failure keeps stdout **and** stderr, silent
+    failure is named, timeout is named;
+  - `git.diff` / `log` / `branches`: exact argv, empty output named, stderr
+    shown on failure, timeout named, 80 lines capped to 60 + "… 20 more lines";
+  - ranking: `test.run` is in the Quick range and below `git status`, because
+    a runner is unknown until execution.
+  - Mutation-checked: raising `test.run` above `git status`, dropping the cap,
+    dropping stderr, probing a marker without the project, or swapping two
+    lockfile rows each makes the corresponding checks fail.
+- `noctalia plugins lint contextual-launcher` after 0.14.0 →
+  `0 errors, 0 warnings`.
+- **Not verified live:** no real `npm test` / `pytest` / `cargo test` was run in
+  this environment, and the executable bit of `./gradlew` /
+  `vendor/bin/phpunit` is not checked. Output shape and timeouts rest on the
+  same `runAsync` contract the existing `git status` action uses.
 - **Not verified live:** the `command` provider was not run against a real agent
   CLI and the `http` provider was not sent to a real endpoint. The provider
   settings UI (`select` / `string_list` / `string_map`) was not opened live.
@@ -433,7 +469,7 @@ Fixed in 0.11.0:
 
 ## Next
 
-1. **Live QA for provider dispatch** (blocking release of 0.13.0):
+1. **Live QA for provider dispatch** (0.13.0 shipped without it):
    - open the plugin settings live and confirm `agent_provider`,
      `agent_command`, `agent_endpoint`, `agent_headers` render and save;
    - `command` provider with a real agent CLI (payload file path as one argv
@@ -444,19 +480,23 @@ Fixed in 0.11.0:
      `clipboardText`/env;
    - verify the external confirm is still mandatory and IPC `execute` alone
      never sends.
-2. **App allow/deny for extraction** (`PRODUCT.md` §12): the canon names the
+2. **Live QA for the runner and git reads** (0.14.0): run `tests` in a real
+   npm/pytest/cargo project, confirm the detected label and the failure output
+   (stdout + stderr) in the result panel, and that a long diff ends with the
+   "… N more lines" tail.
+3. **App allow/deny for extraction** (`PRODUCT.md` §12): the canon names the
    feature but not the setting, the matcher (window class / binary / glob), the
    defaults or where the user edits it. CEO decision (2026-12-01): it is a
    backlog feature with its own UX spec first, not a drive-by change; the
    hardcoded `deriveFlags` privacy path stays until then.
-3. **Handoff labels** ("Prepare handoff: ...") are exact for the clipboard
+4. **Handoff labels** ("Prepare handoff: ...") are exact for the clipboard
    default and vague once a provider is configured. Rewording is a UX-string
    change with its own copy pass (`UX-SPEC.md` owns user-visible copy).
-4. Optional: split the command router / run store out of `service.luau` before
+5. Optional: split the command router / run store out of `service.luau` before
    provider work grows it further.
-5. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
+6. Remaining live QA: multi-monitor, `Ctrl+1..5` stable after re-ranking under
    memory bonus, degraded fallback after a service restart.
-6. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
+7. `Alt+Enter` only when a contract exists (DATA-CONTRACTS.md defines no
    alternate-action field).
-7. Omarchy parity (separate repo): the host adapter, `packs.reload` and the
+8. Omarchy parity (separate repo): the host adapter, `packs.reload` and the
    provider dispatch still have to land there.

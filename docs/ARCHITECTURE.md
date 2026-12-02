@@ -248,6 +248,25 @@ concern: the service owns execution, the palette owns filtering.
   `agentConfigured` in `contextual/session`; the palette drops `agent` rows
   while it is off, so unconfigured agent actions never render as broken rows.
 
+### Run tests and read-only repo views (M4)
+
+`PRODUCT.md` §4 names `tests` as a query and puts tests in `local`, so they run
+without a preview; what that query runs is decided by data, not by a heuristic.
+
+- `lib/testrunner.luau` is pure: an ordered marker table (`pnpm-lock.yaml` …
+  `Makefile`) maps a project to `argv` and a label. `fileExists` is injected,
+  the marker is probed as `<project>/<marker>`, and nothing is shell-interpreted.
+- A lockfile outranks a bare `package.json`, because it names the manager that
+  will actually be used. Unknown projects get a named reason listing the
+  markers that were looked for — never a guessed command.
+- `test.run` (`local`, requires `project`) runs the detected argv with a
+  5 minute timeout; `git.diff` / `git.log` / `git.branches` are `git -C
+  <project> …` argv runs. All four share one output helper: stdout, stderr,
+  exit code, and a 60-line cap with an explicit "… N more lines" tail.
+- `test.run` deliberately ranks below `git.status`: whether a project has a
+  runner is unknown until execution, so it cannot claim more confidence than an
+  action that always works.
+
 
 ## 5. Performance Budgets
 

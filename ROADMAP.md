@@ -107,6 +107,14 @@ with the M4 integration API).
   `Kept on clipboard: ...`. Not live-verified in this environment: the command
   provider was not run against a real agent CLI and the http provider was not
   sent to a real endpoint (see `docs/API-NOTES.md`).
+- [x] `tests` query → "Run tests for this file" — 0.14.0. `lib/testrunner.luau`
+  detects the runner from marker files (lockfile before bare `package.json`)
+  and returns argv, never a shell string; `test.run` is `local`, requires a
+  project, and names the reason when nothing is detected.
+- [x] Read-only repo views — 0.14.0. `git.diff`, `git.log`, `git.branches` as
+  argv `git -C <project> …`, `local` risk, stderr kept, output capped at 60
+  lines with an explicit tail. Not live-verified in this environment (no real
+  test suite or large diff was run).
 
 ## Guardrails
 

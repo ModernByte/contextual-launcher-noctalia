@@ -2,7 +2,7 @@
 
 **Advanced context-aware action engine and launcher plugin**
 
-Version: 1.1.1-design (shared spec) · Plugin: 0.13.0 (M4 provider dispatch)  
+Version: 1.1.1-design (shared spec) · Plugin: 0.14.0 (M4 provider dispatch, run tests)  
 Target: Noctalia 5.x (Plugin API 54)  
 License: MIT
 
@@ -28,7 +28,7 @@ contextual-launcher-noctalia/      # this repository
 
 ## Plugin status
 
-**Implemented now (0.13.0)** — in code, live on Noctalia 5.6 + niri unless noted:
+**Implemented now (0.14.0)** — in code, live on Noctalia 5.6 + niri unless noted:
 
 - One panel with Quick / Command / Context modes, frozen Context Snapshot,
   ranked actions, alias + fuzzy + intent search, pinned `Ctrl+1..5` shortcuts.
@@ -49,9 +49,14 @@ contextual-launcher-noctalia/      # this repository
 - Terminal project context from the shell's cwd (process tree) or the window
   title, verified on Kitty, Ghostty and Alacritty; editors resolve from the
   title or the process cwd.
+- `Run tests` (`tests`) with a detected runner (pnpm/yarn/bun/deno/npm,
+  pytest, cargo, go, composer, phpunit, rspec, mix, gradle, maven, ctest, make):
+  argv only, `local` risk, and a named reason instead of a guess when no marker
+  is found. Read-only `git diff` / `log` / `branches` alongside it, with stderr
+  kept and long output capped.
 - Local Action Packs: data-only actions/workflows from `packs.json`, namespaced
   ids, risk floors, argv-only commands, `packs.reload`.
-- Pure-logic harness (`419` checks) and CI on every push and pull request.
+- Pure-logic harness (`481` checks) and CI on every push and pull request.
 
 **Backlog (not implemented, or not live-verified)** — tracked in [ROADMAP.md](ROADMAP.md):
 

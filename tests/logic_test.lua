@@ -1325,10 +1325,251 @@ local function providerTests()
   check("manifest: headers are a native string map",
     has(manifestSrc, 'key             = "agent_headers"')
     and has(manifestSrc, 'type            = "string_map"'))
-  check("manifest: version is 0.13.0", has(manifestSrc, 'version      = "0.13.0"'))
+  check("manifest: version is 0.14.0", has(manifestSrc, 'version      = "0.14.0"'))
 
 end
 
+-- Test runner detection + the git read-only actions (0.14.0). `tests` is a
+-- documented query (PRODUCT.md §4) and these actions run immediately at risk
+-- `local`, so what matters here is that the command is detected rather than
+-- guessed, that a missing runner is named instead of silently doing nothing,
+-- and that output is shaped (stderr included, long output capped).
+local function runnerTests()
+  local TestRunner = require("./lib/testrunner.luau")
+
+  local function has(text, needle)
+    return type(text) == "string" and text:find(needle, 1, true) ~= nil
+  end
+
+  -- detection is injected, so the whole table is testable without disks
+  local function fs(files)
+    local set = {}
+    for _, path in ipairs(files) do set[path] = true end
+    local probes = {}
+    local probe = function(path)
+      probes[#probes + 1] = path
+      return set[path] == true
+    end
+    return probe, probes
+  end
+
+  local missing = TestRunner.missingReason()
+  check("runner: missing reason names the search", has(missing, "No test runner detected"), missing)
+  check("runner: missing reason lists markers", has(missing, "package.json"), missing)
+
+  local _, reason = TestRunner.detect("", function() return false end)
+  eq("runner: no project", reason, "No project context")
+  local _, badProbe = TestRunner.detect("/repo", nil)
+  eq("runner: no probe function", badProbe, "Cannot inspect this project")
+
+  local emptyProbe = fs({})
+  local none, noneReason = TestRunner.detect("/repo", emptyProbe)
+  eq("runner: nothing found", none, nil)
+  eq("runner: nothing found reason", noneReason, missing)
+
+  local npmProbe, npmPaths = fs({ "/repo/package.json" })
+  local npm = TestRunner.detect("/repo", npmProbe)
+  eq("runner: package.json -> npm", npm and npm.label, "npm test")
+  eq("runner: npm argv", npm and table.concat(npm.argv, "|"), "npm|test")
+  eq("runner: marker reported", npm and npm.marker, "package.json")
+  eq("runner: probe joins the project", npmPaths[1], "/repo/pnpm-lock.yaml")
+
+  -- the lockfile names the package manager that will actually be used
+  local pnpmProbe = fs({ "/repo/package.json", "/repo/pnpm-lock.yaml" })
+  eq("runner: lockfile wins over package.json", TestRunner.detect("/repo", pnpmProbe).label, "pnpm test")
+  local mixedProbe = fs({ "/repo/pnpm-lock.yaml", "/repo/yarn.lock" })
+  eq("runner: order is the table", TestRunner.detect("/repo", mixedProbe).label, "pnpm test")
+  local yarnProbe = fs({ "/repo/yarn.lock" })
+  eq("runner: yarn", TestRunner.detect("/repo", yarnProbe).label, "yarn test")
+
+  local pytestProbe = fs({ "/repo/pyproject.toml" })
+  eq("runner: pytest", TestRunner.detect("/repo", pytestProbe).label, "pytest")
+  eq("runner: pytest argv", table.concat(TestRunner.detect("/repo", pytestProbe).argv, "|"), "pytest|-q")
+  local cargoProbe = fs({ "/repo/Cargo.toml" })
+  eq("runner: cargo", TestRunner.detect("/repo", cargoProbe).label, "cargo test")
+  local goProbe = fs({ "/repo/go.mod" })
+  eq("runner: go", table.concat(TestRunner.detect("/repo", goProbe).argv, "|"), "go|test|./...")
+  local makeProbe = fs({ "/repo/Makefile" })
+  eq("runner: make", TestRunner.detect("/repo", makeProbe).label, "make test")
+
+  -- extension markers are not supported: a directory cannot be listed
+  -- synchronously, and a wrong guess would run the wrong command
+  local hasGlob = false
+  for _, candidate in ipairs(TestRunner.CANDIDATES) do
+    for _, marker in ipairs(candidate.markers) do
+      if marker:find("*", 1, true) then hasGlob = true end
+    end
+  end
+  eq("runner: no extension markers", hasGlob, false)
+
+  -- the table is the only source of markers, and the message is stable
+  local markers = TestRunner.markers()
+  local sorted, unique = true, true
+  local seen = {}
+  for index, marker in ipairs(markers) do
+    if index > 1 and markers[index - 1] > marker then sorted = false end
+    if seen[marker] then unique = false end
+    seen[marker] = true
+  end
+  eq("runner: markers sorted", sorted, true)
+  eq("runner: markers unique", unique, true)
+
+  -- every command fits the declared bounds, so the guard can never fire late
+  local bounded = true
+  for _, candidate in ipairs(TestRunner.CANDIDATES) do
+    if #candidate.argv > TestRunner.MAX_ARGV then bounded = false end
+    for _, arg in ipairs(candidate.argv) do
+      if #arg > TestRunner.MAX_ARG_LEN then bounded = false end
+    end
+  end
+  eq("runner: commands are bounded", bounded, true)
+
+  -- the result is a copy: a caller cannot mutate the table
+  local copy = TestRunner.detect("/repo", npmProbe)
+  copy.argv[1] = "rm"
+  eq("runner: argv is copied", TestRunner.detect("/repo", npmProbe).argv[1], "npm")
+
+  -- definitions
+  local testDef = Actions.get("test.run")
+  check("runner: test.run defined", testDef ~= nil, testDef)
+  eq("runner: local risk", testDef and testDef.riskLevel, "local")
+  eq("runner: no preview", testDef and testDef.supportsPreview, false)
+  eq("runner: needs a project", testDef and table.concat(testDef.requiredContext, ","), "project")
+  eq("runner: found by the documented query",
+    testDef ~= nil and (function()
+      for _, alias in ipairs(testDef.aliases) do
+        if alias == "tests" then return true end
+      end
+      return false
+    end)(), true)
+
+  local diffDef = Actions.get("git.diff")
+  eq("runner: diff is local", diffDef and diffDef.riskLevel, "local")
+  eq("runner: log is local", Actions.get("git.log") and Actions.get("git.log").riskLevel, "local")
+  eq("runner: branches is local", Actions.get("git.branches") and Actions.get("git.branches").riskLevel, "local")
+  eq("runner: no preview needed", Actions.needsPreview(testDef, false), false)
+
+  -- execution: project context points at a fake repo; detection uses the host
+  -- fileExists, which is replaced for this section
+  local realFileExists = noctalia.fileExists
+  local files = {}
+  noctalia.fileExists = function(path) return files[path] == true end
+  local repoSnapshot = { fields = Context.deepCopyFields(fields), derived = Context.deriveFlags("code") }
+
+  local calls = {}
+  local reply = { exitCode = 0, stdout = "", stderr = "" }
+  noctalia.runAsync = function(argv, cb, timeout)
+    calls[#calls + 1] = { argv = argv, timeout = timeout }
+    if cb then cb(reply) end
+    return true
+  end
+
+  local projectRoot = tostring(repoSnapshot.fields.project.value)
+
+  local noRunnerResult = nil
+  Actions.execute("test.run", repoSnapshot, function(result) noRunnerResult = result end)
+  eq("runner exec: no runner runs nothing", #calls, 0)
+  eq("runner exec: no runner is not ok", noRunnerResult and noRunnerResult.ok, false)
+  eq("runner exec: no runner says why", noRunnerResult and noRunnerResult.lines[1], TestRunner.missingReason())
+
+  files[projectRoot .. "/package.json"] = true
+  local runResult = nil
+  Actions.execute("test.run", repoSnapshot, function(result) runResult = result end)
+  eq("runner exec: detected argv", table.concat(calls[1].argv, "|"), "npm|test")
+  eq("runner exec: long timeout for tests", calls[1].timeout, 300000)
+  eq("runner exec: ok", runResult and runResult.ok, true)
+  eq("runner exec: empty output is named", runResult and runResult.lines[1], "npm test: passed")
+
+  -- a failing run keeps its output and reports the failure
+  reply = { exitCode = 1, stdout = "1 failing\n", stderr = "AssertionError: nope\n" }
+  runResult = nil
+  Actions.execute("test.run", repoSnapshot, function(result) runResult = result end)
+  eq("runner exec: failure is not ok", runResult and runResult.ok, false)
+  eq("runner exec: failure keeps stdout", runResult and runResult.lines[1], "1 failing")
+  eq("runner exec: failure keeps stderr", runResult and runResult.lines[2], "AssertionError: nope")
+
+  reply = { exitCode = 1, stdout = "", stderr = "" }
+  runResult = nil
+  Actions.execute("test.run", repoSnapshot, function(result) runResult = result end)
+  eq("runner exec: silent failure", runResult and runResult.lines[1], "npm test: failed")
+
+  reply = { timedOut = true, exitCode = 0, stdout = "", stderr = "" }
+  runResult = nil
+  Actions.execute("test.run", repoSnapshot, function(result) runResult = result end)
+  eq("runner exec: timeout is named", runResult and runResult.lines[1], "npm test timed out")
+  eq("runner exec: timeout is not ok", runResult and runResult.ok, false)
+
+  noctalia.fileExists = realFileExists
+
+  -- git reads: argv shape, empty output, stderr, timeout, cap
+  calls = {}
+  reply = { exitCode = 0, stdout = "", stderr = "" }
+  local diffResult = nil
+  Actions.execute("git.diff", repoSnapshot, function(result) diffResult = result end)
+  eq("git exec: diff argv", table.concat(calls[1].argv, "|"), "git|-C|" .. projectRoot .. "|diff")
+  eq("git exec: clean tree", diffResult and diffResult.lines[1], "No unstaged changes")
+  eq("git exec: clean tree is ok", diffResult and diffResult.ok, true)
+
+  calls = {}
+  reply = { exitCode = 128, stdout = "", stderr = "fatal: not a git repository\n" }
+  local badDiff = nil
+  Actions.execute("git.diff", repoSnapshot, function(result) badDiff = result end)
+  eq("git exec: stderr shown", badDiff and badDiff.lines[1], "fatal: not a git repository")
+  eq("git exec: failure is not ok", badDiff and badDiff.ok, false)
+
+  calls = {}
+  reply = { exitCode = nil, stdout = "", stderr = "" }
+  local killed = nil
+  Actions.execute("git.diff", repoSnapshot, function(result) killed = result end)
+  eq("git exec: missing exit code is not 'exit nil'", killed and killed.lines[1], "Command failed")
+  eq("git exec: missing exit code is not ok", killed and killed.ok, false)
+
+  calls = {}
+  reply = { timedOut = true, exitCode = 0, stdout = "", stderr = "" }
+  local slowDiff = nil
+  Actions.execute("git.diff", repoSnapshot, function(result) slowDiff = result end)
+  eq("git exec: timeout names the action", slowDiff and slowDiff.lines[1], "git diff timed out")
+  eq("git exec: timeout is not ok", slowDiff and slowDiff.ok, false)
+
+  calls = {}
+  reply = { exitCode = 0, stdout = "", stderr = "" }
+  local noLog = nil
+  Actions.execute("git.log", repoSnapshot, function(result) noLog = result end)
+  eq("git exec: log argv", table.concat(calls[1].argv, "|"),
+    "git|-C|" .. projectRoot .. "|log|--oneline|-20|--decorate")
+  eq("git exec: no commits", noLog and noLog.lines[1], "No commits yet")
+
+  calls = {}
+  local many = {}
+  for index = 1, 80 do many[index] = "commit " .. index end
+  reply = { exitCode = 0, stdout = table.concat(many, "\n") .. "\n", stderr = "" }
+  local longLog = nil
+  Actions.execute("git.log", repoSnapshot, function(result) longLog = result end)
+  eq("git exec: output capped", longLog and #longLog.lines, 61)
+  eq("git exec: cap says how much", longLog and longLog.lines[61], "... 20 more lines")
+
+  calls = {}
+  reply = { exitCode = 0, stdout = "", stderr = "" }
+  local branches = nil
+  Actions.execute("git.branches", repoSnapshot, function(result) branches = result end)
+  eq("git exec: branches sorted by use", table.concat(calls[1].argv, "|"),
+    "git|-C|" .. projectRoot .. "|branch|--sort=-committerdate")
+  eq("git exec: no branches", branches and branches.lines[1], "No branches")
+
+  -- ranking: available with project context, but never above actions that
+  -- always work, because detection is unknown until execution
+  local ranked = Score.candidates(repoSnapshot, {})
+  local testRank, statusRank = nil, nil
+  for index, candidate in ipairs(ranked) do
+    if candidate.actionId == "test.run" then testRank = index end
+    if candidate.actionId == "git.status" then statusRank = index end
+  end
+  check("runner: listed in quick range", testRank ~= nil and testRank <= 5, testRank)
+  check("runner: below git status", testRank ~= nil and statusRank ~= nil and testRank > statusRank,
+    tostring(testRank) .. " vs " .. tostring(statusRank))
+end
+
+runnerTests()
 providerTests()
 
 print(("\n%d passed, %d failed"):format(pass, fail))

@@ -5,6 +5,47 @@ Format based on Keep a Changelog; versioning follows [VERSIONING.md](VERSIONING.
 
 ## [Unreleased]
 
+## [0.14.0] — Run tests, read the repo
+
+### Added
+- **`lib/testrunner.luau`**: detection for the documented `tests` query
+  (`PRODUCT.md` §4 → "Run tests for this file"). One ordered table of marker
+  files → argv + label (pnpm/yarn/bun/deno/npm, pytest, cargo, go, composer,
+  phpunit, rspec, mix, gradle, maven, ctest, make). A lockfile wins over a bare
+  `package.json`, because it names the manager that will actually be used. Pure:
+  `fileExists` is injected, `detect` returns `runner, reason` and never runs or
+  builds a shell string.
+- **`test.run`** (`local`, requires `project`, aliases `tests`/`test`/…): runs
+  the detected runner with a 5 minute timeout. No runner → the named reason
+  ("No test runner detected (looked for …)") instead of guessing a command.
+- **`git.diff`**, **`git.log`**, **`git.branches`** (`local`, requires
+  `project`): read-only repo views with argv (`git -C <project> …`), never a
+  shell string. Empty output is named ("No unstaged changes", "No commits yet",
+  "No branches") rather than shown as a blank panel.
+
+### Changed
+- A shared `runLines` helper now shapes command output for `git.diff`/`log`/
+  `branches`: stdout first, stderr appended, exit code decides success.
+- Long output is capped at 60 lines with an explicit "… N more lines" tail, so a
+  big diff cannot turn the result panel into a wall of text.
+- `test.run` ranks at 74, below `git status` and `git open-remote`: whether a
+  project has a test runner is only known by probing it, so the action cannot
+  claim more confidence than actions that always work. The `tests` query finds
+  it directly and it still reaches Quick.
+
+### Not verified live
+- Runner detection is exercised headlessly only (injected `fileExists`). No real
+  `npm test`/`pytest`/`cargo test` was executed here, so the timeouts and the
+  output shape rest on the same `runAsync` contract the existing `git status`
+  action already uses.
+- The executable bit is not checked: `./gradlew` and `vendor/bin/phpunit` assume
+  the project has run them before. A failure is reported honestly (exit code,
+  stderr) instead of being hidden.
+- `dotnet` is not offered: `.sln` files have no fixed name and this host cannot
+  list a directory synchronously, so extension markers are deliberately
+  unsupported — a wrong guess would run the wrong command.
+- `make test` and `composer test` assume the conventional target/script exists.
+
 ## [0.13.0] — Agent provider dispatch (Integration API)
 
 ### Added
