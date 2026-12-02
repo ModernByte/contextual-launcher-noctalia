@@ -191,6 +191,19 @@ handoff fields) and list included/excluded data before running.
   `modify` and stops for the per-step confirmation.
 - A failed step keeps the run alive so `Retry step` re-runs only that step; the
   other steps keep their status and output.
+- `Run tests` (0.14.0) detects the runner with `noctalia.fileExists` on marker
+  files in the project root (`lib/testrunner.luau`), then runs the resulting
+  argv with `noctalia.runAsync(argv, cb, timeout)` and a 5 minute timeout. The
+  marker table is a plain data list, so detection is checked headlessly. There
+  is no directory listing on this host, so extension markers (`*.sln`) are not
+  supported and `dotnet` is not offered — a wrong guess would run the wrong
+  command. `./gradlew` and `vendor/bin/phpunit` assume the executable bit is
+  already set; a failure is reported with its exit code and stderr.
+- `git diff`, `git log`, `git branches` (0.14.0) are read-only (`local` risk)
+  argv runs of `git -C <project> …`, sharing one output helper: stdout, then
+  stderr, exit code decides success, and more than 60 lines are capped with an
+  explicit "… N more lines" tail. **Not verified live**: no real test suite or
+  large diff was produced in this environment.
 - Action Memory lives in `memory.json` (atomic) under the plugin data dir,
   scoped by `app:<name>` and `project:<path>`, bounded to 40 scopes × 12
   actions. It adds at most `+8` to a candidate score, so a pin (`+1000`) can

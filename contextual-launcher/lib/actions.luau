@@ -7,6 +7,7 @@
 local Context = require("./context.luau")
 local Store = require("./store.luau")
 local Inbox = require("./inbox.luau")
+local TestRunner = require("./testrunner.luau")
 
 local M = {}
 
@@ -86,6 +87,67 @@ local coreDefs = {
     cancellable = false,
     priority = 88,
     app = "editor",
+  },
+  {
+    id = "test.run",
+    label = "Run tests",
+    description = "Run this project's test suite in the detected runner",
+    icon = "test-pipe",
+    category = "git",
+    aliases = { "tests", "test", "run tests", "test suite" },
+    riskLevel = "local",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    -- Below git status and open-remote on purpose: whether a project has a test
+    -- runner is only known by probing it, so this action cannot claim more
+    -- confidence than actions that always work. It still reaches Quick, and the
+    -- `tests` query finds it directly.
+    priority = 74,
+    app = "editor",
+  },
+  {
+    id = "git.diff",
+    label = "Show diff",
+    description = "Show the unstaged changes in this project",
+    icon = "file-diff",
+    category = "git",
+    aliases = { "diff", "git diff", "unstaged", "show changes" },
+    riskLevel = "local",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 86,
+  },
+  {
+    id = "git.log",
+    label = "Recent commits",
+    description = "Show the last commits on this branch",
+    icon = "history",
+    category = "git",
+    aliases = { "log", "commits", "recent commits", "git log" },
+    riskLevel = "local",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 72,
+  },
+  {
+    id = "git.branches",
+    label = "Recent branches",
+    description = "List local branches, most recently used first",
+    icon = "git-branch",
+    category = "git",
+    aliases = { "branches", "local branches", "branch list" },
+    riskLevel = "local",
+    requiredContext = { "project" },
+    supportsPreview = false,
+    supportsUndo = false,
+    cancellable = false,
+    priority = 64,
   },
   {
     id = "git.open-remote",
@@ -451,9 +513,49 @@ function M.needsPreview(def, forcePreview)
     or def.riskLevel == "critical"
 end
 
+-- A long diff or log is capped so a result never becomes a wall of text, and
+-- the tail says how much was cut instead of hiding it.
+local MAX_RESULT_LINES = 60
+
+local function capLines(lines, limit)
+  limit = limit or MAX_RESULT_LINES
+  if #lines <= limit then return lines end
+  local out = {}
+  for index = 1, limit do out[index] = lines[index] end
+  out[#out + 1] = "... " .. tostring(#lines - limit) .. " more lines"
+  return out
+end
+
 local function finish(done, result)
   if result.lines == nil then result.lines = {} end
   done(result)
+end
+
+-- One shape for "run argv, show its output": stdout first, stderr appended, a
+-- named message when there is nothing to show, exit code decides `ok`.
+--   opts.timeout   - host timeout in ms
+--   opts.label     - used in "… timed out" (the argv[1] by default)
+--   opts.emptyOk   - message for exit 0 with no output
+--   opts.emptyFail - message for a non-zero exit with no output
+local function runLines(argv, opts, done)
+  local label = opts.label or tostring(argv[1])
+  noctalia.runAsync(argv, function(res)
+    if res.timedOut then
+      finish(done, { ok = false, lines = { label .. " timed out" } })
+      return
+    end
+    local lines = Context.splitLines(res.stdout)
+    for _, line in ipairs(Context.splitLines(res.stderr)) do lines[#lines + 1] = line end
+    local ok = res.exitCode == 0
+    if #lines == 0 then
+      -- A killed process may report no exit code at all; do not print "exit nil".
+      local failed = res.exitCode ~= nil
+        and ("Command failed (exit " .. tostring(res.exitCode) .. ")")
+        or "Command failed"
+      lines = { ok and (opts.emptyOk or "No output") or (opts.emptyFail or failed) }
+    end
+    finish(done, { ok = ok, lines = capLines(lines) })
+  end, opts.timeout)
 end
 
 local function copyText(text, done)
@@ -547,6 +649,45 @@ function M.execute(id, snap, done)
       if #lines == 0 then lines = { "Working tree clean" } end
       finish(done, { ok = res.exitCode == 0, lines = lines })
     end, 8000)
+    return
+  end
+
+  if id == "test.run" then
+    -- PRODUCT.md §4: `tests` resolves to "Run tests for this file", risk level
+    -- `local` (runs immediately). The runner is detected from the project, not
+    -- guessed: no recognised marker means a named reason, never a random
+    -- command.
+    local runner, reason = TestRunner.detect(project, noctalia.fileExists)
+    if runner == nil then
+      finish(done, { ok = false, lines = { reason } })
+      return
+    end
+    -- A test suite is the one command here that is expected to take minutes, so
+    -- it gets the long timeout; the result names the runner, not the raw argv.
+    runLines(runner.argv, {
+      timeout = 300000,
+      label = runner.label,
+      emptyOk = runner.label .. ": passed",
+      emptyFail = runner.label .. ": failed",
+    }, done)
+    return
+  end
+
+  if id == "git.diff" then
+    runLines({ "git", "-C", project, "diff" },
+      { timeout = 12000, label = "git diff", emptyOk = "No unstaged changes" }, done)
+    return
+  end
+
+  if id == "git.log" then
+    runLines({ "git", "-C", project, "log", "--oneline", "-20", "--decorate" },
+      { timeout = 8000, label = "git log", emptyOk = "No commits yet" }, done)
+    return
+  end
+
+  if id == "git.branches" then
+    runLines({ "git", "-C", project, "branch", "--sort=-committerdate" },
+      { timeout = 8000, label = "git branches", emptyOk = "No branches" }, done)
     return
   end
 
